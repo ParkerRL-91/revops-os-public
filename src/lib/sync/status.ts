@@ -25,7 +25,7 @@ export interface SyncStatusState {
   allComplete: boolean;
   /** The first HARD error message across all cursors, or null. Missing-scope skips are excluded. */
   anyError: string | null;
-  /** Object types gracefully skipped for insufficient HubSpot scope (€” deliberately not a hard error). */
+  /** Object types gracefully skipped for insufficient HubSpot scope (deliberately not a hard error). */
   skipped: string[];
 }
 
