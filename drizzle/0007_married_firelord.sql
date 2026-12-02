@@ -1,0 +1,1 @@
+ALTER TABLE "forecast_scenarios" ADD COLUMN "contracted_nrr" real;

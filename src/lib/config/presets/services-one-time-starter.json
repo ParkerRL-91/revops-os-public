@@ -1,0 +1,21 @@
+{
+  "name": "Services / one-time starter",
+  "description": "Defaults for a services or one-time-sale business with little or no recurring revenue: net-amount methodology, no multi-year term inference, and a 12-month default term for the rare recurring line.",
+  "bundle": {
+    "formatVersion": 1,
+    "exportedAt": "2026-07-02T00:00:00.000Z",
+    "sections": {
+      "arrConfig": {
+        "includedPipelines": [],
+        "includedDealTypes": [],
+        "methodology": "net_amount",
+        "inferMultiYearTerms": false,
+        "termInferenceThreshold": 1.1,
+        "termCapMonths": 12,
+        "defaultTermMonths": 12,
+        "effectiveStartBasis": "close_date",
+        "renewingSoonDays": 30
+      }
+    }
+  }
+}

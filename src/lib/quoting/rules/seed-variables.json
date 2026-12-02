@@ -1,0 +1,65 @@
+{
+  "description": "Seed rows for admin variables. Referenced as {{name}} inside section bodies so legal-entity and contact changes are a one-field edit in Settings → Variables. Values are generic placeholders — replace them with your company's details on first login.",
+  "variables": [
+    {
+      "name": "company_legal_name",
+      "value": "Example Software, Inc.",
+      "description": "Vendor legal name as it appears in agreements and quote terms. Replace with your legal entity name."
+    },
+    {
+      "name": "company_short_name",
+      "value": "Example Software",
+      "description": "Trade name used in customer-facing copy."
+    },
+    {
+      "name": "company_address",
+      "value": "123 Main Street, Suite 400, Anytown, ST 00000",
+      "description": "Registered address shown in the quote contact block."
+    },
+    {
+      "name": "support_email",
+      "value": "support@example.com",
+      "description": "Support contact shown in support/SLA sections."
+    },
+    {
+      "name": "sales_email",
+      "value": "sales@example.com",
+      "description": "Sales contact for the 'Questions?' block. Confirm this mailbox exists."
+    },
+    {
+      "name": "billing_email",
+      "value": "billing@example.com",
+      "description": "Billing contact shown in the payment & invoicing section."
+    },
+    {
+      "name": "quote_validity_days",
+      "value": "30",
+      "description": "Days a quote's pricing is guaranteed, referenced in the quote-validity and price-guarantee sections. Keep in step with how reps set the valid-until date."
+    },
+    {
+      "name": "payment_terms_days",
+      "value": "30",
+      "description": "Invoice payment terms in days (net-30 by default), referenced in the payment & invoicing section."
+    },
+    {
+      "name": "renewal_notice_days",
+      "value": "60",
+      "description": "Days of written notice required to stop the subscription auto-renewing, referenced in the contract term section."
+    },
+    {
+      "name": "sla_uptime",
+      "value": "99.5%",
+      "description": "Monthly uptime target quoted in the support & service levels section."
+    },
+    {
+      "name": "governing_law",
+      "value": "the State of Delaware, USA",
+      "description": "Governing law named in the acceptance section. Phrase it to read after 'the laws of'."
+    },
+    {
+      "name": "governing_agreement_name",
+      "value": "Master Subscription Agreement",
+      "description": "Display name of the governing agreement in reference sections."
+    }
+  ]
+}

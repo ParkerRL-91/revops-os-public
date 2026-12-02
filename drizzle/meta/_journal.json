@@ -1,0 +1,230 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1767225600000,
+      "tag": "0000_awesome_captain_stacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1767312000000,
+      "tag": "0001_rev_rec_unique_index_and_report_snapshot_cascade",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1767398400000,
+      "tag": "0002_lowly_dragon_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1767484800000,
+      "tag": "0003_whole_mister_sinister",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1767571200000,
+      "tag": "0004_demonic_legion",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1767657600000,
+      "tag": "0005_pink_silvermane",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1767744000000,
+      "tag": "0006_confused_silver_samurai",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1767830400000,
+      "tag": "0007_married_firelord",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1767916800000,
+      "tag": "0008_custom_drivers_and_seasonality_curves",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1768003200000,
+      "tag": "0009_snapshot_drivers_and_curve",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1768089600000,
+      "tag": "0010_role_ramp_cost_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1768176000000,
+      "tag": "0011_segment_dimensions_and_metric_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1768262400000,
+      "tag": "0012_saved_views_governance_tags",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1768348800000,
+      "tag": "0013_recipe_results_unique_and_truncated",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1768435200000,
+      "tag": "0014_chart_annotations",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1768521600000,
+      "tag": "0015_shorten_forecast_fk_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1768608000000,
+      "tag": "0016_gtm_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1768694400000,
+      "tag": "0017_recipe_sql_reader",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1768780800000,
+      "tag": "0018_gtm_credit_guardrails",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1768867200000,
+      "tag": "0019_gtm_lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1768953600000,
+      "tag": "0020_gtm_monitors",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1769040000000,
+      "tag": "0021_recipe_run_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1769126400000,
+      "tag": "0022_cron_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1769212800000,
+      "tag": "0023_gtm_signal_routing",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1769299200000,
+      "tag": "0024_gtm_research_monitors",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1769385600000,
+      "tag": "0025_recipe_run_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1769472000000,
+      "tag": "0026_user_types_and_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1769558400000,
+      "tag": "0027_quoting_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1769644800000,
+      "tag": "0028_quoting_one_primary_per_deal",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1769731200000,
+      "tag": "0029_quoting_price_book",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1769817600000,
+      "tag": "0030_quoting_named_price_books",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1769904000000,
+      "tag": "0031_enable_gtm_for_existing_gtm_orgs",
+      "breakpoints": true
+    }
+  ]
+}

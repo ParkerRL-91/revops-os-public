@@ -1,0 +1,182 @@
+{
+  "description": "Default terms library for a generic SaaS seller. Installed when an organization turns on quoting.",
+  "sections": [
+    {
+      "section_id": "quote-validity",
+      "name": "Quote validity",
+      "sort_order": 5,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Pricing and terms in this quote are valid for {{quote_validity_days}} days from the quote date shown above. After that date, {{company_short_name}} may reissue the quote at then-current pricing.</p>",
+      "notes": "Always on. Keep {{quote_validity_days}} in step with how reps set the valid-until date. Flag for legal review."
+    },
+    {
+      "section_id": "contract-term",
+      "name": "Contract term & renewal",
+      "sort_order": 10,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>This agreement is effective from {{term_start}} to {{term_end}} ({{term_months}} months). Unless either party gives written notice of non-renewal at least {{renewal_notice_days}} days before the end of the then-current term, the subscription renews for successive twelve-month terms at then-current pricing.</p>",
+      "notes": "Always on. Flag for legal review."
+    },
+    {
+      "section_id": "services-delivery",
+      "name": "One-time services delivery terms",
+      "sort_order": 60,
+      "default_on": false,
+      "active": true,
+      "rule_json": {
+        "op": "SKU_PREFIX",
+        "prefix": "SRV-"
+      },
+      "body": "<p>Professional services itemized on this quote are delivered remotely, scheduled jointly, and invoiced on completion unless otherwise stated.</p>",
+      "notes": "Fires on SRV- SKUs; adjust the prefix to match your product catalog."
+    },
+    {
+      "section_id": "multi-year-schedule",
+      "name": "Multi-year pricing schedule",
+      "sort_order": 70,
+      "default_on": false,
+      "active": true,
+      "rule_json": {
+        "op": "ALL",
+        "children": [
+          {
+            "op": "HAS",
+            "source": "deal",
+            "property": "contract_start_date"
+          },
+          {
+            "op": "HAS",
+            "source": "deal",
+            "property": "contract_end_date"
+          }
+        ]
+      },
+      "body": "<p>Where the contract term exceeds twelve months, annual fees for each contract year are set out in the pricing schedule above and are fixed for the term.</p>",
+      "notes": "MVP approximation: fires when both contract dates exist; builder preview lets the rep toggle it off for 12-month terms. A precise >12-month check would need a derived variable."
+    },
+    {
+      "section_id": "payment-invoicing",
+      "name": "Payment & invoicing",
+      "sort_order": 80,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Subscription fees are invoiced annually in advance in {{currency}}; one-time fees are invoiced on the order date unless stated otherwise. Invoices are payable within {{payment_terms_days}} days of the invoice date. Overdue amounts may accrue interest at the lesser of 1.5% per month or the maximum rate permitted by law. Billing questions: {{billing_email}}.</p>",
+      "notes": "Always on. Flag for legal review."
+    },
+    {
+      "section_id": "taxes",
+      "name": "Taxes",
+      "sort_order": 90,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Fees shown in this quote are exclusive of all taxes, levies, and duties, including sales, use, VAT, and GST. The customer is responsible for all such taxes arising from its purchase, excluding taxes based on {{company_short_name}}'s net income. Where the customer is tax-exempt, a valid exemption certificate must accompany the order.</p>",
+      "notes": "Always on. Flag for legal review."
+    },
+    {
+      "section_id": "budgetary-disclaimer",
+      "name": "Budgetary quote — not an executable offer",
+      "sort_order": 100,
+      "default_on": false,
+      "active": true,
+      "rule_json": null,
+      "body": "<p><strong>Not an executable offer.</strong> This document is a quotation provided for informational and budgetary purposes only. It is not a binding agreement, purchase order, or an offer to sell.</p>",
+      "notes": "Off by default; turn on for budgetary (non-binding) quotes. Flag for legal review."
+    },
+    {
+      "section_id": "price-guarantee",
+      "name": "Pricing validity",
+      "sort_order": 110,
+      "default_on": false,
+      "active": true,
+      "rule_json": null,
+      "body": "<p><strong>Pricing validity.</strong> The prices in this quote hold until the expiry date shown above ({{quote_validity_days}} days from the quote date). They apply to the products, quantities and terms listed here; changes to the order may change the price and require a revised quote. This quote is issued to the customer named above and may not be assigned to another party.</p>",
+      "notes": "Off by default. Flag for legal review."
+    },
+    {
+      "section_id": "seller-contact",
+      "name": "Questions? Contact us",
+      "sort_order": 140,
+      "default_on": false,
+      "active": true,
+      "rule_json": null,
+      "body": "<p><strong>Questions about this quote?</strong> Contact your {{company_short_name}} representative, or reach us at {{sales_email}} for sales questions and {{support_email}} for product support.</p><p>{{company_legal_name}}<br />{{company_address}}</p>",
+      "notes": "Contact block; the rep's own name/email comes from the header (repName)."
+    },
+    {
+      "section_id": "support-sla-summary",
+      "name": "Support & service levels",
+      "sort_order": 200,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Subscriptions include {{company_short_name}} support and maintenance: upgrades and updates as they are made generally available, and helpdesk support for suspected defects and product questions via email ({{support_email}}) and the support portal during {{company_short_name}}'s published support hours. {{company_short_name}} targets {{sla_uptime}} monthly uptime for the hosted service, excluding scheduled maintenance. Reported issues are triaged by severity with response targets set out in the support schedule of the {{governing_agreement_name}}.</p>",
+      "notes": "Summary only — the governing agreement's support schedule governs. Flag for legal review."
+    },
+    {
+      "section_id": "confidentiality-summary",
+      "name": "Confidentiality summary",
+      "sort_order": 210,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Each party protects the other's confidential information with at least a reasonable standard of care, uses it only as required to perform under the agreement, and limits disclosure to personnel bound by written confidentiality obligations. Both parties comply with applicable privacy and data protection laws in respect of personal information. The full obligations are set out in the confidentiality provisions of the {{governing_agreement_name}}.</p>",
+      "notes": "Summary only — the agreement governs. Flag for legal review."
+    },
+    {
+      "section_id": "warranty-liability-summary",
+      "name": "Warranty & limitation of liability",
+      "sort_order": 220,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Except as expressly provided in the {{governing_agreement_name}}, the service is provided \"as is\" without warranty or condition of any kind. Neither party is liable for indirect, incidental, consequential, special, exemplary, or punitive damages. Except for the exclusions stated in the agreement, each party's aggregate liability is capped at the fees paid or payable by the customer in the twelve months preceding the first event giving rise to liability.</p>",
+      "notes": "Summary only — the agreement governs. Flag for legal review."
+    },
+    {
+      "section_id": "ip-ownership",
+      "name": "Intellectual property & customer data",
+      "sort_order": 230,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>{{company_legal_name}} retains all right, title, and interest in and to the service, its software, and related documentation. The customer retains all right, title, and interest in and to the data it submits to the service, and grants {{company_short_name}} a limited license to process that data solely to provide the service. No rights are granted except as expressly stated in the {{governing_agreement_name}}.</p>",
+      "notes": "Summary only — the agreement governs. Flag for legal review."
+    },
+    {
+      "section_id": "data-protection",
+      "name": "Data protection & privacy",
+      "sort_order": 240,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>{{company_short_name}} processes personal data on the customer's behalf in accordance with applicable data protection law and the parties' data processing agreement, and maintains administrative, physical, and technical safeguards appropriate to the sensitivity of the data. A current list of subprocessors and a description of security measures are available on request.</p>",
+      "notes": "Summary only — the DPA governs. Flag for legal review."
+    },
+    {
+      "section_id": "termination",
+      "name": "Termination",
+      "sort_order": 250,
+      "default_on": false,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Either party may terminate the agreement for material breach that remains uncured thirty days after written notice. On termination or expiry, the customer's access to the service ends and {{company_short_name}} makes the customer's data available for export for thirty days, after which it is deleted in accordance with the {{governing_agreement_name}}. Fees for the remainder of a prepaid term are non-refundable except where the agreement states otherwise.</p>",
+      "notes": "Off by default — usually covered by the governing agreement; enable when the quote needs it spelled out. Flag for legal review."
+    },
+    {
+      "section_id": "acceptance-signature",
+      "name": "Acceptance",
+      "sort_order": 300,
+      "default_on": true,
+      "active": true,
+      "rule_json": null,
+      "body": "<p>Acceptance of this quote — by signature, purchase order referencing it, or written confirmation — constitutes a binding order for the products and services listed above under the {{company_short_name}} {{governing_agreement_name}} between {{company_legal_name}} and the named organization, governed by the laws of {{governing_law}}. Preprinted terms on a customer purchase order do not apply. The agreement is provided on request and must be executed prior to or concurrently with the order.</p>",
+      "notes": "Always on. Flag for legal review."
+    }
+  ]
+}

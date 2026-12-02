@@ -1,0 +1,176 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/quoting/pricing-rule.schema.json",
+  "title": "Pricing rule document",
+  "description": "A single pricing rule: an applicability condition (`when`, reusing the section-rule grammar from rule.schema.json verbatim), a product selector (`appliesTo`), and exactly one pricing `action`. Stored per-row in the quoting_pricing_rules table (rule_json column). The canonical stored form is the versioned envelope { schemaVersion: 1, when, appliesTo, action }. Runtime validation is performed by validatePricingRule() in pricing.js, not by a JSON-Schema library — this document is the contract, pricing-validation-spec.md is the executable spec table.\n\nMulti-currency: every monetary value is a currency-keyed Money object, e.g. { \"USD\": 95.00, \"GBP\": 78.00 }. A deal whose currency has no entry is 'not configured'; the evaluator fails closed on it (this schema only expresses configurability — the fail-closed behavior lands in the evaluator). `discount.percent` is the one currency-neutral monetary field.\n\nPhase 3 (ramps, percentOfTotal, bundles) must be addable as new `action.type` values without a schemaVersion bump — the version gates the envelope shape, not the action catalog.",
+  "type": "object",
+  "required": ["schemaVersion", "when", "appliesTo", "action"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "when": {
+      "description": "Applicability condition. `null` means the rule always applies. Otherwise a rule node per rule.schema.json (definitions/node) — the SAME grammar the section engine uses (op/property/source/value; ops EQ, NEQ, IN, GT, GTE, LT, LTE, HAS, CONTAINS, HAS_SKU, SKU_PREFIX, HAS_RECURRING, TOTAL_GT, COUNT_GT, PRODUCT_ID_IN; combinators ALL/ANY/NOT). Validation delegates to the section-rule validator.",
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "https://example.com/quoting/rule.schema.json#/definitions/node" }
+      ]
+    },
+    "appliesTo": {
+      "description": "Which line items the action prices. Exactly one selector key, no others.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["all"],
+          "properties": { "all": { "const": true } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["productIds"],
+          "properties": { "productIds": { "type": "array", "minItems": 1, "items": { "type": ["string", "number"] } } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["skus"],
+          "properties": { "skus": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["skuPrefix"],
+          "properties": { "skuPrefix": { "type": "string", "minLength": 1 } }
+        }
+      ]
+    },
+    "action": {
+      "description": "Exactly one pricing action. v1 catalog: flat, perUnit, tiered (graduated | volume | block), discount (percent XOR amount), minimum (line | total).",
+      "oneOf": [
+        { "$ref": "#/definitions/flatAction" },
+        { "$ref": "#/definitions/perUnitAction" },
+        { "$ref": "#/definitions/tieredAction" },
+        { "$ref": "#/definitions/discountAction" },
+        { "$ref": "#/definitions/minimumAction" }
+      ]
+    }
+  },
+  "definitions": {
+    "money": {
+      "type": "object",
+      "description": "Currency-keyed monetary value. Keys are 3-letter ISO 4217 codes (uppercase); values are finite numbers. At least one currency entry. A currency that is absent is 'not configured'.",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": { "^[A-Z]{3}$": { "type": "number" } },
+      "examples": [
+        { "USD": 95.0, "GBP": 78.0 },
+        { "USD": 4500.0 }
+      ]
+    },
+    "flatAction": {
+      "type": "object",
+      "description": "One fixed price for the whole appliesTo group, regardless of quantity.",
+      "required": ["type", "flatPrice"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "flat" },
+        "flatPrice": { "$ref": "#/definitions/money" }
+      },
+      "examples": [
+        { "type": "flat", "flatPrice": { "USD": 20000.0, "GBP": 16000.0 } }
+      ]
+    },
+    "perUnitAction": {
+      "type": "object",
+      "description": "Price per unit; total = unitPrice * quantity.",
+      "required": ["type", "unitPrice"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "perUnit" },
+        "unitPrice": { "$ref": "#/definitions/money" }
+      },
+      "examples": [
+        { "type": "perUnit", "unitPrice": { "USD": 120.0, "GBP": 95.0 } }
+      ]
+    },
+    "tieredAction": {
+      "type": "object",
+      "description": "Quantity-banded pricing. mode=graduated bills each bracket at its own rate and sums them; mode=volume bills every unit at the rate of the bracket the total quantity lands in; mode=block bills a whole block per blockSize units (any part of a block bills the full block). Tiers are ordered by upTo strictly increasing; the last tier is unbounded (upTo: null). graduated/volume tiers carry unitPrice; block tiers carry flatPrice + blockSize.",
+      "required": ["type", "mode", "tiers"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "tiered" },
+        "mode": { "enum": ["graduated", "volume", "block"] },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["upTo"],
+            "properties": {
+              "upTo": {
+                "description": "Upper bound of this bracket (inclusive). null on the last (unbounded) tier only.",
+                "type": ["number", "null"]
+              },
+              "unitPrice": { "$ref": "#/definitions/money" },
+              "flatPrice": { "$ref": "#/definitions/money" },
+              "blockSize": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "type": "tiered",
+          "mode": "graduated",
+          "tiers": [
+            { "upTo": 100, "unitPrice": { "USD": 95.0, "GBP": 78.0 } },
+            { "upTo": 500, "unitPrice": { "USD": 78.0, "GBP": 64.0 } },
+            { "upTo": null, "unitPrice": { "USD": 62.0, "GBP": 50.0 } }
+          ]
+        },
+        {
+          "type": "tiered",
+          "mode": "block",
+          "tiers": [
+            { "upTo": null, "flatPrice": { "USD": 4500.0, "GBP": 3600.0 }, "blockSize": 250 }
+          ]
+        }
+      ]
+    },
+    "discountAction": {
+      "type": "object",
+      "description": "A discount applied to the matched line items. Exactly one of percent (currency-neutral, 0–100) or amount (a Money value greater than 0 subtracted per the evaluator's scope).",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "discount" },
+        "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "amount": { "$ref": "#/definitions/money" }
+      },
+      "oneOf": [
+        { "required": ["percent"], "not": { "required": ["amount"] } },
+        { "required": ["amount"], "not": { "required": ["percent"] } }
+      ],
+      "examples": [
+        { "type": "discount", "percent": 15 },
+        { "type": "discount", "amount": { "USD": 2500.0, "GBP": 2000.0 } }
+      ]
+    },
+    "minimumAction": {
+      "type": "object",
+      "description": "A price floor. scope=line floors each matched line item; scope=total floors the summed total of the matched group. amount is a Money value greater than 0.",
+      "required": ["type", "amount", "scope"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "minimum" },
+        "amount": { "$ref": "#/definitions/money" },
+        "scope": { "enum": ["line", "total"] }
+      },
+      "examples": [
+        { "type": "minimum", "amount": { "USD": 12000.0, "GBP": 9600.0 }, "scope": "total" }
+      ]
+    }
+  }
+}

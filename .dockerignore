@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+*.md
+!README.md
+.env
+.env.*
+!.env.example
+coverage
+.DS_Store
+.vscode
+.idea

@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/quoting/rule.schema.json",
+  "title": "Quote section rule document",
+  "description": "Show/hide rule for a quote section. Stored per-row in the quoting_sections table (rule_json column). The canonical stored form is the versioned envelope { schemaVersion: 1, rule: <node> }; the engine also accepts a bare node, which is assumed to be the current schema version. Runtime validation is performed by validate() in evaluate.ts, not by a JSON-Schema library.",
+  "oneOf": [
+    { "$ref": "#/definitions/versioned" },
+    { "$ref": "#/definitions/node" }
+  ],
+  "definitions": {
+    "versioned": {
+      "type": "object",
+      "required": ["schemaVersion", "rule"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "rule": { "$ref": "#/definitions/node" }
+      }
+    },
+    "node": {
+      "oneOf": [
+        { "$ref": "#/definitions/combinator" },
+        { "$ref": "#/definitions/not" },
+        { "$ref": "#/definitions/propertyLeaf" },
+        { "$ref": "#/definitions/lineItemLeaf" }
+      ]
+    },
+    "combinator": {
+      "type": "object",
+      "required": ["op", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "enum": ["ALL", "ANY"] },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/node" }
+        }
+      }
+    },
+    "not": {
+      "type": "object",
+      "required": ["op", "child"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "NOT" },
+        "child": { "$ref": "#/definitions/node" }
+      }
+    },
+    "propertyLeaf": {
+      "type": "object",
+      "required": ["op", "property"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "enum": ["EQ", "NEQ", "IN", "GT", "GTE", "LT", "LTE", "HAS", "CONTAINS"] },
+        "source": { "enum": ["deal", "company", "contact", "quote"], "default": "deal" },
+        "property": { "type": "string", "minLength": 1 },
+        "value": {}
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "const": "IN" } } }, "then": { "properties": { "value": { "type": "array" } }, "required": ["value"] } },
+        { "if": { "properties": { "op": { "enum": ["EQ", "NEQ", "GT", "GTE", "LT", "LTE", "CONTAINS"] } } }, "then": { "required": ["value"] } }
+      ]
+    },
+    "lineItemLeaf": {
+      "type": "object",
+      "required": ["op"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "enum": ["HAS_SKU", "SKU_PREFIX", "HAS_RECURRING", "TOTAL_GT", "COUNT_GT", "PRODUCT_ID_IN"] },
+        "sku": { "type": "string", "minLength": 1 },
+        "prefix": { "type": "string", "minLength": 1 },
+        "value": {}
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "const": "HAS_SKU" } } }, "then": { "required": ["sku"] } },
+        { "if": { "properties": { "op": { "const": "SKU_PREFIX" } } }, "then": { "required": ["prefix"] } },
+        { "if": { "properties": { "op": { "enum": ["TOTAL_GT", "COUNT_GT"] } } }, "then": { "properties": { "value": { "type": "number" } }, "required": ["value"] } },
+        { "if": { "properties": { "op": { "const": "PRODUCT_ID_IN" } } }, "then": { "properties": { "value": { "type": "array", "minItems": 1 } }, "required": ["value"] } }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "SaaS ARR starter",
+  "description": "Recurring-revenue defaults for a subscription SaaS business: HubSpot ARR methodology, multi-year term inference, and a 90-day renewing-soon window.",
+  "bundle": {
+    "formatVersion": 1,
+    "exportedAt": "2026-07-02T00:00:00.000Z",
+    "sections": {
+      "arrConfig": {
+        "includedPipelines": [],
+        "includedDealTypes": [],
+        "methodology": "hs_arr",
+        "inferMultiYearTerms": true,
+        "termInferenceThreshold": 1.1,
+        "termCapMonths": 84,
+        "defaultTermMonths": 12,
+        "effectiveStartBasis": "billing_start_date",
+        "renewingSoonDays": 90
+      }
+    }
+  }
+}

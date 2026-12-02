@@ -1,0 +1,292 @@
+@import "tailwindcss";
+
+/* ─── Light Mode (Default) ─────────────────────────────────────── */
+:root {
+  --background: #ffffff;
+  --background-secondary: #f9fafb;
+  --background-tertiary: #f3f4f6;
+  --foreground: #111827;
+  --foreground-secondary: #6b7280;
+  --foreground-muted: #9ca3af;
+  --border: #e5e7eb;
+  --border-subtle: #f3f4f6;
+  --accent: #2383e2;
+  --accent-hover: #1b6ec2;
+  --accent-light: #e8f0fe;
+  --accent-muted: rgba(35, 131, 226, 0.15);
+  --surface: #ffffff;
+  --surface-hover: #f9fafb;
+  --surface-elevated: #ffffff;
+  --danger: #ef4444;
+  --danger-muted: #fef2f2;
+  --warning: #f59e0b;
+  --warning-muted: #fffbeb;
+  --success: #10b981;
+  --success-muted: #ecfdf5;
+  --ring: rgba(35, 131, 226, 0.4);
+  --overlay: rgba(0, 0, 0, 0.5);
+  --skeleton: #e5e7eb;
+  --skeleton-highlight: #f3f4f6;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* ─── Dark Mode (Notion-inspired warm dark) ────────────────────── */
+/* Warm grays with subtle brown undertones, soft shadows, approachable feel */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --background: #191919;
+    --background-secondary: #202020;
+    --background-tertiary: #2a2a2a;
+    --foreground: #ebebeb;
+    --foreground-secondary: #9b9b9b;
+    --foreground-muted: #6b6b6b;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-subtle: rgba(255, 255, 255, 0.05);
+    --accent: #529CCA;
+    --accent-hover: #6db3de;
+    --accent-light: rgba(82, 156, 202, 0.14);
+    --accent-muted: rgba(82, 156, 202, 0.22);
+    --surface: #1e1e1e;
+    --surface-hover: #272727;
+    --surface-elevated: #2c2c2c;
+    --danger: #eb5757;
+    --danger-muted: rgba(235, 87, 87, 0.14);
+    --warning: #f2c94c;
+    --warning-muted: rgba(242, 201, 76, 0.14);
+    --success: #27ae60;
+    --success-muted: rgba(39, 174, 96, 0.14);
+    --ring: rgba(82, 156, 202, 0.4);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --skeleton: #2c2c2c;
+    --skeleton-highlight: #333333;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* Force dark mode class override */
+.dark {
+  --background: #191919;
+  --background-secondary: #202020;
+  --background-tertiary: #2a2a2a;
+  --foreground: #ebebeb;
+  --foreground-secondary: #9b9b9b;
+  --foreground-muted: #6b6b6b;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --accent: #529CCA;
+  --accent-hover: #6db3de;
+  --accent-light: rgba(82, 156, 202, 0.14);
+  --accent-muted: rgba(82, 156, 202, 0.22);
+  --surface: #1e1e1e;
+  --surface-hover: #272727;
+  --surface-elevated: #2c2c2c;
+  --danger: #eb5757;
+  --danger-muted: rgba(235, 87, 87, 0.14);
+  --warning: #f2c94c;
+  --warning-muted: rgba(242, 201, 76, 0.14);
+  --success: #27ae60;
+  --success-muted: rgba(39, 174, 96, 0.14);
+  --ring: rgba(82, 156, 202, 0.4);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --skeleton: #2c2c2c;
+  --skeleton-highlight: #333333;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* Force light mode class override */
+.light {
+  --background: #ffffff;
+  --background-secondary: #f9fafb;
+  --background-tertiary: #f3f4f6;
+  --foreground: #111827;
+  --foreground-secondary: #6b7280;
+  --foreground-muted: #9ca3af;
+  --border: #e5e7eb;
+  --border-subtle: #f3f4f6;
+  --accent: #2383e2;
+  --accent-hover: #1b6ec2;
+  --accent-light: #e8f0fe;
+  --accent-muted: rgba(35, 131, 226, 0.15);
+  --surface: #ffffff;
+  --surface-hover: #f9fafb;
+  --surface-elevated: #ffffff;
+  --danger: #ef4444;
+  --danger-muted: #fef2f2;
+  --warning: #f59e0b;
+  --warning-muted: #fffbeb;
+  --success: #10b981;
+  --success-muted: #ecfdf5;
+  --ring: rgba(35, 131, 226, 0.4);
+  --overlay: rgba(0, 0, 0, 0.5);
+  --skeleton: #e5e7eb;
+  --skeleton-highlight: #f3f4f6;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
+  --color-background-tertiary: var(--background-tertiary);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-foreground-muted: var(--foreground-muted);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-light: var(--accent-light);
+  --color-accent-muted: var(--accent-muted);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-danger: var(--danger);
+  --color-danger-muted: var(--danger-muted);
+  --color-warning: var(--warning);
+  --color-warning-muted: var(--warning-muted);
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+  --color-skeleton: var(--skeleton);
+  --color-skeleton-highlight: var(--skeleton-highlight);
+  --shadow-card: var(--shadow-card);
+  --shadow-elevated: var(--shadow-elevated);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* ─── Compact spacing utilities ────────────────────────────────── */
+
+/* Tighter table rows for data-dense views */
+.compact-table .ag-row {
+  height: 34px !important;
+  font-size: 13px;
+}
+.compact-table .ag-header-cell {
+  height: 36px !important;
+  font-size: 12px;
+}
+.compact-table .ag-cell {
+  padding-left: 8px;
+  padding-right: 8px;
+  line-height: 34px;
+}
+
+/* Compact card padding */
+.compact-card {
+  padding: 12px !important;
+}
+
+/* Compact form spacing */
+.compact-form > * + * {
+  margin-top: 0.5rem;
+}
+.compact-form label {
+  margin-bottom: 0.125rem;
+}
+.compact-form input,
+.compact-form select {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+/* ─── Chart colors ───────────────────────────────────────────── */
+/* These are consumed by ECharts/Recharts components */
+:root {
+  --chart-1: #2383e2;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #ef4444;
+  --chart-5: #8b5cf6;
+  --chart-6: #06b6d4;
+  --chart-7: #ec4899;
+  --chart-8: #14b8a6;
+  --chart-grid: #d1d5db;
+  --chart-text: #6b7280;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #e5e7eb;
+  --chart-tooltip-text: #111827;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --chart-1: #529CCA;
+    --chart-2: #27ae60;
+    --chart-3: #f2c94c;
+    --chart-4: #eb5757;
+    --chart-5: #9b59b6;
+    --chart-6: #2bcbba;
+    --chart-7: #e056a0;
+    --chart-8: #1abc9c;
+    --chart-grid: rgba(255, 255, 255, 0.07);
+    --chart-text: #7a7a7a;
+    --chart-tooltip-bg: #2c2c2c;
+    --chart-tooltip-border: rgba(255, 255, 255, 0.09);
+    --chart-tooltip-text: #ebebeb;
+  }
+}
+
+.dark {
+  --chart-1: #529CCA;
+  --chart-2: #27ae60;
+  --chart-3: #f2c94c;
+  --chart-4: #eb5757;
+  --chart-5: #9b59b6;
+  --chart-6: #2bcbba;
+  --chart-7: #e056a0;
+  --chart-8: #1abc9c;
+  --chart-grid: rgba(255, 255, 255, 0.07);
+  --chart-text: #7a7a7a;
+  --chart-tooltip-bg: #2c2c2c;
+  --chart-tooltip-border: rgba(255, 255, 255, 0.09);
+  --chart-tooltip-text: #ebebeb;
+}
+
+.light {
+  --chart-1: #2383e2;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #ef4444;
+  --chart-5: #8b5cf6;
+  --chart-6: #06b6d4;
+  --chart-7: #ec4899;
+  --chart-8: #14b8a6;
+  --chart-grid: #d1d5db;
+  --chart-text: #6b7280;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #e5e7eb;
+  --chart-tooltip-text: #111827;
+}
+
+/* ─── Skeleton animation for dark mode ───────────────────────── */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.skeleton-pulse {
+  animation: skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* ─── Typography utilities ─────────────────────────────────────── */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Smooth transitions for dark mode ─────────────────────────── */
+* {
+  transition-property: background-color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}

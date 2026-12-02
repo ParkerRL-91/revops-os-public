@@ -1,0 +1,56 @@
+{
+  "crons": [
+    {
+      "path": "/api/notifications/detect",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/notifications/digest",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/notifications/slack-digest",
+      "schedule": "0 8 * * 1"
+    },
+    {
+      "path": "/api/data-quality/cron",
+      "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/recipes/cron",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/dashboard-delivery",
+      "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/forecast-snapshot",
+      "schedule": "0 8 * * 1"
+    },
+    {
+      "path": "/api/cron/report-delivery",
+      "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/people-purge",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/gtm-monitors",
+      "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/gtm-digest",
+      "schedule": "0 13 * * 1"
+    },
+    {
+      "path": "/api/cron/gtm-runs",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/quoting-retention",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}

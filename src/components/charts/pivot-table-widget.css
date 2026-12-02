@@ -1,0 +1,101 @@
+/*
+ * Dark-theme override for react-pivottable's default (light-only) inline
+ * stylesheet. Uses this app's existing CSS variables so it tracks whichever
+ * theme is active, same as every other chart component — no JS theme
+ * detection needed here.
+ */
+.pivot-table-widget .pvtUi {
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.pivot-table-widget table.pvtTable {
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.pivot-table-widget table.pvtTable thead tr th,
+.pivot-table-widget table.pvtTable tbody tr th {
+  background-color: var(--background-secondary);
+  color: var(--foreground-secondary);
+  border: 1px solid var(--border);
+}
+
+.pivot-table-widget table.pvtTable tbody tr td {
+  color: var(--foreground);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.pivot-table-widget .pvtTotal,
+.pivot-table-widget .pvtGrandTotal {
+  background-color: var(--background-tertiary);
+}
+
+.pivot-table-widget .pvtAxisContainer,
+.pivot-table-widget .pvtVals {
+  border: 1px solid var(--border);
+  background: var(--background-secondary);
+}
+
+.pivot-table-widget .pvtAxisContainer li span.pvtAttr {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+}
+
+.pivot-table-widget .pvtAxisContainer li.pvtPlaceholder {
+  border: 1px dashed var(--border);
+}
+
+.pivot-table-widget .pvtDropdownCurrent,
+.pivot-table-widget .pvtDropdownMenu {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.pivot-table-widget .pvtDropdownActiveValue {
+  background: var(--accent-light);
+}
+
+.pivot-table-widget .pvtDropdownIcon,
+.pivot-table-widget .pvtTriangle {
+  color: var(--foreground-muted);
+}
+
+.pivot-table-widget .pvtButton {
+  color: var(--foreground-secondary);
+  background: var(--background-secondary);
+  border-color: var(--border);
+}
+
+.pivot-table-widget .pvtButton:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.pivot-table-widget .pvtFilterBox {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+}
+
+.pivot-table-widget .pvtFilterBox input[type="text"] {
+  color: var(--foreground);
+  background: var(--background-secondary);
+  border: 1px solid var(--border);
+}
+
+.pivot-table-widget .pvtFilterBox button {
+  color: var(--foreground);
+}
+
+.pivot-table-widget .pvtCheckContainer {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pivot-table-widget .pvtCheckContainer p.selected {
+  background: var(--accent-light);
+}

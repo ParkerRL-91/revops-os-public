@@ -1,0 +1,1 @@
+ALTER TABLE "forecast_scenario_snapshots" ADD COLUMN "drivers_and_curve" jsonb;

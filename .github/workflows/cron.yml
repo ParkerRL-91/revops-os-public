@@ -1,0 +1,210 @@
+name: Scheduled Jobs
+
+# Fallback scheduler for non-Vercel deployments (Docker/self-hosted). Vercel
+# deployments should rely on the `crons` array in vercel.json instead — do
+# not run both against the same deployment or jobs will double-fire.
+#
+# Requires two repository secrets:
+#   APP_URL      — base URL of the deployed app, e.g. https://revops.example.com
+#   CRON_SECRET  — same value as the app's CRON_SECRET env var
+#
+# When those secrets are unset (the shipped default), every job's guard step
+# short-circuits and the run finishes green as a no-op — the workflow never
+# hard-fails just because a fresh clone hasn't configured the scheduler yet.
+# Secrets cannot be referenced directly in `if:`, so each job promotes APP_URL
+# to a job-level env var and gates its steps on `env.APP_URL != ''`.
+#
+# This workflow is manual-dispatch only. It deliberately declares no
+# `schedule:` triggers. On Vercel deployments, vercel.json's `crons` array
+# already schedules the same ten endpoints on the same cadences, so scheduling
+# here as well would double-fire every job once APP_URL is set; until then it
+# would only wake a runner every 15 minutes to skip a single curl, which
+# drains Actions minutes for no work.
+#
+# Self-hosted/Docker operators who want Actions to drive the schedule should
+# set the APP_URL and CRON_SECRET repository secrets, drop vercel.json's
+# `crons` array, and restore the triggers below:
+#
+#   schedule:
+#     - cron: "*/15 * * * *"   # detect, recipes
+#     - cron: "0 * * * *"      # data-quality, dashboard + report delivery
+#     - cron: "15 * * * *"     # GTM monitors
+#     - cron: "0 8 * * *"      # digest, HubSpot sync, GTM people purge
+#     - cron: "0 8 * * 1"      # Slack digest, forecast snapshot
+#     - cron: "0 13 * * 1"     # GTM monitoring digest
+#     - cron: "*/5 * * * *"    # GTM run enrichment
+on:
+  workflow_dispatch: {}
+
+jobs:
+  detect:
+    name: Notification event detection
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger detect endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/notifications/detect" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  recipes:
+    name: Scheduled recipe execution
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger recipes cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/recipes/cron" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  data-quality:
+    name: Scheduled data quality checks
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger data-quality cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/data-quality/cron" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  dashboard-delivery:
+    name: Scheduled dashboard delivery
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger dashboard-delivery cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/dashboard-delivery" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  report-delivery:
+    name: Scheduled report delivery
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger report-delivery cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/report-delivery" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  digest:
+    name: Daily email digest
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 8 * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger digest endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/notifications/digest" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  sync:
+    name: Daily HubSpot sync
+    runs-on: ubuntu-latest
+    # A full sync is long-running, but well inside GitHub Actions' 6h job
+    # timeout even for large orgs; the endpoint refreshes tokens and skips
+    # orgs with insufficient scope on its own.
+    if: github.event.schedule == '0 8 * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger sync cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/sync/cron" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  slack-digest:
+    name: Weekly Slack digest
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 8 * * 1' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger slack-digest endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/notifications/slack-digest" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  forecast-snapshot:
+    name: Weekly forecast snapshot
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 8 * * 1' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger forecast-snapshot cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/forecast-snapshot" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  people-purge:
+    name: Daily GTM people retention purge
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 8 * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger people-purge cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/people-purge" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  gtm-monitors:
+    name: Hourly GTM monitor step
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '15 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger gtm-monitors cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/gtm-monitors" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  gtm-digest:
+    name: Weekly GTM monitoring digest
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '0 13 * * 1' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger gtm-digest cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/gtm-digest" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+  gtm-runs:
+    name: GTM run enrichment
+    runs-on: ubuntu-latest
+    if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+    steps:
+      - name: Trigger gtm-runs cron endpoint
+        if: ${{ env.APP_URL != '' }}
+        run: |
+          curl -sf -X GET "${{ secrets.APP_URL }}/api/cron/gtm-runs" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
