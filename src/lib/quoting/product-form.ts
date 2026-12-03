@@ -129,7 +129,7 @@ export function validateNewProduct(raw: unknown): NewProductResult {
   else if (unitPrice < 0) errors.unitPrice = "The unit price cannot be negative.";
   else if (unitPrice > MAX_PRICE) errors.unitPrice = "The unit price is too large.";
   else if (Math.abs(Math.round(unitPrice * 100) - unitPrice * 100) > 1e-6) {
-    // HubSpot stores prices to the cent; a sub-cent price would be stored rounded (decision 10).
+    // HubSpot stores prices to the cent; a sub-cent price would be stored rounded.
     errors.unitPrice = "Use at most two decimal places.";
   }
 

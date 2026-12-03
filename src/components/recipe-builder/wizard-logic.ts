@@ -225,6 +225,8 @@ export function buildWizardConfig(
     rawSql: state.sqlMode ? state.rawSql : undefined,
   };
   if (initial?.segmentBy) config.segmentBy = initial.segmentBy;
+  // Ratio columns (guided metrics) have no wizard control; keep them so an edit never silently drops them.
+  if (initial?.ratios && initial.ratios.length > 0) config.ratios = initial.ratios;
   return config;
 }
 

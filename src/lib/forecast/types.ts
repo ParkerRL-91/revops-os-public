@@ -16,6 +16,8 @@ export const MODEL_FIELDS = {
   deal_owner: { label: "Deal Owner", objectType: "deals", required: false, defaultProperty: "hubspot_owner_id" },
   deal_is_closed_won: { label: "Is Closed Won", objectType: "deals", required: false, defaultProperty: "hs_is_closed_won" },
   deal_is_closed: { label: "Is Closed", objectType: "deals", required: false, defaultProperty: "hs_is_closed" },
+  // The contract renewal date, asked by guided metrics; no HubSpot default.
+  renewal_date: { label: "Renewal Date", objectType: "deals", required: false, defaultProperty: "" },
 
   // Line item-level
   product_type: { label: "Product Type (Software/Service)", objectType: "line_items", required: false, defaultProperty: "" },
@@ -42,7 +44,7 @@ export const REQUIRED_MODEL_FIELDS = MODEL_FIELD_KEYS.filter(
 // ─── Field Mapping Categories (for UI grouping) ────────────────
 
 export const FIELD_CATEGORIES = {
-  "Deal Properties": ["deal_amount", "deal_arr", "deal_mrr", "close_date", "deal_stage", "pipeline", "deal_probability", "deal_type", "deal_owner", "deal_is_closed_won", "deal_is_closed", "market_segment"],
+  "Deal Properties": ["deal_amount", "deal_arr", "deal_mrr", "close_date", "deal_stage", "pipeline", "deal_probability", "deal_type", "deal_owner", "deal_is_closed_won", "deal_is_closed", "market_segment", "renewal_date"],
   "Line Item Properties": ["product_type", "billing_terms", "billing_start_date", "annual_contract_value", "total_contract_value", "line_item_name", "line_item_price", "line_item_quantity"],
   "Company Properties": ["company_name"],
 } as const;

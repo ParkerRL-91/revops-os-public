@@ -6,6 +6,7 @@ import { buildRecipeQuery, describeRecipeSqlError } from "@/lib/recipes/engine";
 import { executeRecipeQuery } from "@/lib/recipes/execute";
 import { parseRecipeConfig } from "@/lib/recipes/config-schema";
 import { PRE_BUILT_REPORTS } from "@/lib/reports/pre-built";
+import { isRecipeBackedReport } from "@/lib/reports/source";
 import type { RecipeConfig } from "@/types";
 
 interface ReportSourceInfo {
@@ -30,7 +31,7 @@ export function resolveReportConfig(
   report: ReportSourceInfo,
   linkedRecipe: RecipeInfo | null
 ): ResolveResult {
-  if (report.sourceType === "recipe") {
+  if (isRecipeBackedReport(report.sourceType)) {
     if (!linkedRecipe) {
       return { ok: false, error: "Linked recipe not found" };
     }
@@ -73,7 +74,7 @@ export async function POST(
   }
 
   let linkedRecipe: RecipeInfo | null = null;
-  if (report.sourceType === "recipe" && report.recipeId) {
+  if (isRecipeBackedReport(report.sourceType) && report.recipeId) {
     const [recipe] = await db
       .select()
       .from(schema.recipes)

@@ -4,7 +4,7 @@ export const dashboardsAndReports: Guide = {
   slug: "dashboards-and-reports",
   title: "Dashboards and reports",
   summary: "Open premade dashboards, build your own from datasets, use meeting presets and run saved reports.",
-  keywords: ["dashboard", "widget", "preset", "1:1 prep", "forecast call", "board pack", "report", "pivot", "csv", "schedule"],
+  keywords: ["dashboard", "widget", "preset", "1:1 prep", "forecast call", "board pack", "report", "pivot", "csv", "schedule", "guided metrics", "metric"],
   openLinks: [
     { label: "Open All dashboards", href: "/dashboards" },
     { label: "Open the Reports page", href: "/reports" },
@@ -41,6 +41,35 @@ export const dashboardsAndReports: Guide = {
         {
           type: "paragraph",
           text: "When the Quoting module is on and you have access, the top of the dashboards list also shows a quote widget. See the [quoting guide](/help/quoting).",
+        },
+      ],
+    },
+    {
+      id: "guided-metrics",
+      heading: "Setting up a report with Guided metrics",
+      blocks: [
+        {
+          type: "paragraph",
+          text: "[Guided metrics](/reports/guided) is the plain-English way to build a report. It starts from what you want to understand, asks two or three short questions, and suggests metrics your data can answer. It covers about 200 report types across pipeline, revenue and retention, marketing and activity, and forecast and data quality.",
+        },
+        {
+          type: "steps",
+          items: [
+            "Open [Reports](/reports) and choose Guided metrics, or search for a metric by name (for example win rate by rep).",
+            "Pick a goal such as Are we going to hit our number?, then answer the questions about focus, how to see it and the period.",
+            "Each suggestion is Ready, Needs a quick answer, or Unavailable. Unavailable says what to connect or sync. A quick answer (which pipeline, who owns deals, which deal types are renewals) is saved to your settings so other reports reuse it.",
+            "Adjust the breakdown, time window and definitions while the preview runs on your real data, then save it as a report, add it to a dashboard, or both.",
+            "To change a saved guided report later, open it in Reports and choose Edit answers.",
+          ],
+        },
+        {
+          type: "list",
+          items: [
+            "Each metric shows how it is counted under the preview and on the saved report.",
+            "Quarters and years follow your fiscal year from Settings.",
+            "Viewers can preview metrics; managers and admins can save them.",
+            "From a dashboard in edit mode, Add a guided metric opens the guide and puts the result on that dashboard.",
+          ],
         },
       ],
     },

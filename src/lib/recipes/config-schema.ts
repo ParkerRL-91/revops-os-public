@@ -81,6 +81,7 @@ const recipeConfigSchema = z.looseObject({
         function: optionalText,
         alias: optionalText,
         distinct: z.boolean().optional(),
+        filter: filterGroupSchema.nullable().optional(),
       })
     )
     .default([]),
@@ -90,6 +91,18 @@ const recipeConfigSchema = z.looseObject({
   changeAlertThreshold: z.unknown().optional(),
   sqlMode: z.boolean().optional(),
   rawSql: optionalText,
+  ratios: z
+    .array(
+      z.looseObject({
+        alias: optionalText,
+        numerator: z.union([z.string(), z.array(z.string())]).optional(),
+        denominator: z.union([z.string(), z.array(z.string())]).optional(),
+        denominatorValue: z.number().optional(),
+        multiplier: z.number().optional(),
+        decimals: z.number().optional(),
+      })
+    )
+    .optional(),
   segmentBy: z
     .looseObject({
       alias: optionalText,

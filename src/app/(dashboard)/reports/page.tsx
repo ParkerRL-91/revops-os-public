@@ -24,7 +24,10 @@ import {
   AlertCircle,
   History,
   Eye,
+  Sparkles,
+  Pencil,
 } from "lucide-react";
+import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { fetchJson } from "@/lib/fetch-json";
@@ -40,6 +43,8 @@ import {
 } from "@/lib/reports/format";
 import { DEFAULT_ORG_SETTINGS } from "@/lib/fiscal";
 import { exportToPdf, exportToPng } from "@/lib/export";
+import type { ReportColumn } from "@/lib/reports/format";
+import { useCellFormatter } from "@/components/guided-metrics/result-view";
 import { toast } from "sonner";
 
 interface Report {
@@ -59,6 +64,14 @@ interface Report {
   lastScheduleRunAt: string | null;
   lastScheduleStatus: string | null;
   lastScheduleError: string | null;
+  /** Guided metric reports keep their template, answers and column formats here. */
+  chartConfig?: {
+    guided?: {
+      templateId: string;
+      columns: ReportColumn[];
+      definition?: string[];
+    };
+  } | null;
 }
 
 interface Recipe {
@@ -89,6 +102,8 @@ const PRE_BUILT_OPTIONS = [
   { key: "rep_activity_summary", label: "Rep Activity Summary" },
 ];
 
+const NO_PIPELINES: never[] = [];
+
 export default function ReportsPage() {
   const [view, setView] = useState<"list" | "create" | "run">("list");
   const [reports, setReports] = useState<Report[]>([]);
@@ -118,6 +133,8 @@ export default function ReportsPage() {
   const [runError, setRunError] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const [homeCurrency, setHomeCurrency] = useState(DEFAULT_ORG_SETTINGS.defaultCurrency);
+  // Guided metric reports format owner, stage and pipeline IDs as names.
+  const formatGuidedCell = useCellFormatter(homeCurrency, NO_PIPELINES);
 
   // History state
   const [showHistory, setShowHistory] = useState(false);
@@ -138,6 +155,18 @@ export default function ReportsPage() {
       })
       .finally(() => setLoadingReports(false));
   }, []);
+
+  // Deep link from Guided metrics: /reports?reportId=... runs that report.
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandled.current || loadingReports || typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("reportId");
+    if (!id) return;
+    deepLinkHandled.current = true;
+    const target = reports.find((r) => r.id === id);
+    if (target) runReport(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingReports, reports]);
 
   useEffect(() => {
     fetchReports();
@@ -337,14 +366,17 @@ export default function ReportsPage() {
   if (view === "run" && activeReport) {
     const chartData = buildChartSeries(runData, 20);
     const preBuilt = activeReport.preBuiltKey ? PRE_BUILT_REPORTS[activeReport.preBuiltKey] : undefined;
-    const reportColumns = preBuilt?.columns ?? inferColumns(runData);
+    const guided = activeReport.sourceType === "guided_metric" ? activeReport.chartConfig?.guided : undefined;
+    const reportColumns = preBuilt?.columns ?? guided?.columns ?? inferColumns(runData);
     const tableColumns = reportColumns.map((col) => ({
       field: col.key,
       headerName: columnHeader(col, homeCurrency),
-      valueFormatter: (p: { value: unknown }) => formatReportValue(p.value, col.format, homeCurrency),
+      // Guided reports resolve owner, stage and pipeline IDs to names.
+      valueFormatter: (p: { value: unknown }) =>
+        guided ? formatGuidedCell(p.value, col.format as never) : formatReportValue(p.value, col.format, homeCurrency),
     }));
     const numericKeys = reportColumns
-      .filter((c) => c.format === "currency" || c.format === "count" || c.format === "days")
+      .filter((c) => ["currency", "count", "days", "percent", "number", "multiple"].includes(c.format))
       .map((c) => c.key);
     // Numeric strings become numbers so the grid sorts them numerically.
     const tableRows = runData.map((row) => {
@@ -379,9 +411,22 @@ export default function ReportsPage() {
                   {activeReport.description}
                 </p>
               )}
+              {guided?.definition && guided.definition.length > 0 && (
+                <p className="text-xs text-foreground-muted" data-testid="report-guided-definition">
+                  {guided.definition.join(" ")}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex gap-2">
+            {guided && (
+              <Link href={`/reports/guided?reportId=${activeReport.id}`}>
+                <Button variant="outline" size="sm" className="gap-1.5" data-testid="report-edit-guided">
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit answers
+                </Button>
+              </Link>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -637,6 +682,21 @@ export default function ReportsPage() {
               <label className="text-sm font-medium text-foreground-secondary">
                 Data Source
               </label>
+              <Link
+                href="/reports/guided"
+                className="mt-2 flex items-center justify-between rounded-lg border-2 border-dashed border-accent-muted p-4 hover:bg-accent-light/40"
+                data-testid="report-source-guided"
+              >
+                <span>
+                  <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <Sparkles className="h-4 w-4 text-accent" /> Guided metrics
+                  </span>
+                  <span className="mt-1 block text-xs text-foreground-secondary">
+                    Not sure where to start? Answer a few plain-English questions and we will pick the metric and set it up.
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-accent">Start</span>
+              </Link>
               <div className="mt-2 grid grid-cols-2 gap-3">
                 <div
                   className={`rounded-lg border-2 p-4 cursor-pointer ${
@@ -801,10 +861,18 @@ export default function ReportsPage() {
             on a schedule. Export as PDF, CSV, or PNG.
           </p>
         </div>
-        <Button onClick={() => setView("create")} className="gap-2" data-testid="report-create">
-          <Plus className="h-4 w-4" />
-          Create New Report
-        </Button>
+        <div className="flex gap-2">
+          <Link href="/reports/guided">
+            <Button variant="outline" className="gap-2" data-testid="report-guided">
+              <Sparkles className="h-4 w-4" />
+              Guided metrics
+            </Button>
+          </Link>
+          <Button onClick={() => setView("create")} className="gap-2" data-testid="report-create">
+            <Plus className="h-4 w-4" />
+            Create New Report
+          </Button>
+        </div>
       </div>
 
       {loadingReports ? (
@@ -820,7 +888,9 @@ export default function ReportsPage() {
       ) : reports.length === 0 ? (
         <EmptyState
           title="No reports yet"
-          description="Save your first report from a recipe or pre-built analytics to start building your reporting library."
+          description="Not sure where to start? Guided metrics asks what you want to understand, checks your data, and sets up the report with you. You can also save a report from a recipe or pre-built analytics."
+          actionLabel="Set up a report with Guided metrics"
+          actionHref="/reports/guided"
         />
       ) : (
         <div className="grid gap-3" data-testid="reports-list">
@@ -839,7 +909,9 @@ export default function ReportsPage() {
                       <Badge variant="secondary" className="text-[10px]">
                         {report.sourceType === "recipe"
                           ? "Recipe"
-                          : "Pre-built"}
+                          : report.sourceType === "guided_metric"
+                            ? "Guided metric"
+                            : "Pre-built"}
                       </Badge>
                       <Badge variant="outline" className="text-[10px]">
                         {report.displayMode}

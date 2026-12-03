@@ -1,6 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { columnHeader, describeFilters, formatReportValue, inferColumns } from "./format";
 
+describe("formatReportValue (guided metric formats)", () => {
+  it("formats percents, plain numbers, coverage multiples and quarters", () => {
+    expect(formatReportValue("66.7", "percent", "EUR")).toBe("66.7%");
+    expect(formatReportValue(87.5, "percent", "EUR")).toBe("87.5%");
+    expect(formatReportValue("1234.56", "number", "EUR")).toBe("1,234.6");
+    expect(formatReportValue("0.4", "multiple", "EUR")).toBe("0.40x");
+    expect(formatReportValue("2026-04-01T00:00:00.000Z", "quarter", "EUR")).toBe("Q2 2026");
+    expect(formatReportValue(null, "percent", "EUR")).toBe("");
+    expect(formatReportValue("n/a", "percent", "EUR")).toBe("n/a");
+  });
+});
+
 describe("formatReportValue", () => {
   it("formats currency in the home currency with no cents", () => {
     expect(formatReportValue("1234567.4", "currency", "USD")).toBe("$1,234,567");

@@ -153,6 +153,24 @@ export interface RecipeConfig {
    * buildSegmentByExpression and its guard test.
    */
   segmentBy?: RecipeSegmentBy | null;
+  /**
+   * Ratio columns computed from two aggregation outputs:
+   * `numerator / denominator * multiplier`, rounded to `decimals`. Either side may be a list of aliases, multiplied together (sales velocity). The
+   * denominator is another aggregation alias or a constant (`denominatorValue`,
+   * e.g. a period target). A zero or empty denominator yields NULL. Absent on
+   * every pre-existing config, so their SQL is unchanged. Not supported with
+   * joins.
+   */
+  ratios?: RecipeRatio[];
+}
+
+export interface RecipeRatio {
+  alias: string;
+  numerator: string | string[];
+  denominator?: string | string[];
+  denominatorValue?: number;
+  multiplier?: number;
+  decimals?: number;
 }
 
 export interface RecipeSegmentByBucket {
@@ -171,6 +189,12 @@ export interface RecipeAggregation {
   function: AggFunction;
   alias: string;
   distinct?: boolean;
+  /**
+   * Conditional aggregation: only rows matching this
+   * filter group are aggregated (`AGG(...) FILTER (WHERE ...)`). Fields must be
+   * on the base object; not supported with joins or in HAVING.
+   */
+  filter?: FilterGroup;
 }
 
 export interface ComputedField {

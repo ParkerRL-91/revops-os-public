@@ -38,6 +38,13 @@ describe("resolveReportConfig", () => {
     expect(result).toEqual({ ok: true, config: baseRecipeConfig });
   });
 
+  it("resolves a guided metric report to its generated recipe's config", () => {
+    const report = { sourceType: "guided_metric", recipeId: "recipe-g", preBuiltKey: null };
+    const recipe = { id: "recipe-g", orgId: "org-1", config: baseRecipeConfig };
+    expect(resolveReportConfig(report, recipe)).toEqual({ ok: true, config: baseRecipeConfig });
+    expect(resolveReportConfig(report, null)).toEqual({ ok: false, error: "Linked recipe not found" });
+  });
+
   it("errors when a recipe-backed report has no linked recipe", () => {
     const report = { sourceType: "recipe", recipeId: "recipe-missing", preBuiltKey: null };
 

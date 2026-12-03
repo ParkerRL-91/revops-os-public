@@ -20,6 +20,7 @@ The prospecting module tracks target accounts and buyer roles against an ideal c
 
 The reporting layer includes a dataset ("recipe") builder, a drag-and-drop dashboard builder, scheduled email and Slack delivery, data quality checks, alerts, attribution and team quota attainment.
 
+Guided metrics is a goal-first way to build a report. You pick a question such as whether the team will hit its number, answer a few questions about focus, breakdown and time period, and preview the result on your own synced data. The catalog holds 64 metric templates that make 200 report types across pipeline, revenue, marketing and activity, forecast and data quality. Each metric checks that the HubSpot objects and properties it needs are synced before it runs, and the result can be saved as a report, added to a dashboard, or both. The full list is in [docs/guided-metrics-catalog.md](docs/guided-metrics-catalog.md).
 
 ## Tech stack
 

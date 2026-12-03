@@ -24,6 +24,7 @@ import {
   Clock,
   FileDown,
   AlertTriangle,
+  Sparkles,
 } from "lucide-react";
 import { fetchJson, FetchJsonError } from "@/lib/fetch-json";
 import { loadWidgetMetricValue } from "@/lib/dashboard/widget-metric-value";
@@ -558,8 +559,12 @@ function DatasetWidget({
     const prefix = (fmt as Record<string, unknown>).prefix as string ?? "";
     const suffix = (fmt as Record<string, unknown>).suffix as string ?? "";
     const compact = (fmt as Record<string, unknown>).compact as boolean ?? false;
+    // Optional fixed decimals (guided metric ratios such as 0.4x coverage or 66.7% win rate).
+    const decimals = (fmt as Record<string, unknown>).decimals;
     let displayVal: string;
-    if (compact && Math.abs(total) >= 1_000_000) {
+    if (typeof decimals === "number" && decimals >= 0 && decimals <= 4) {
+      displayVal = total.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    } else if (compact && Math.abs(total) >= 1_000_000) {
       displayVal = `${(total / 1_000_000).toFixed(1)}M`;
     } else if (compact && Math.abs(total) >= 1_000) {
       displayVal = `${(total / 1_000).toFixed(0)}K`;
@@ -2158,6 +2163,18 @@ function DashboardsPageContent() {
               >
                 <Plus className="h-4 w-4" />
                 Add Widget
+              </Button>
+            )}
+            {editMode && (
+              // Pick a metric with Guided metrics; it comes back here as a dataset widget.
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => router.push(`/reports/guided?dashboardId=${activeDashboard.id}`)}
+                data-testid="dashboard-add-guided-metric"
+              >
+                <Sparkles className="h-4 w-4" />
+                Add a guided metric
               </Button>
             )}
           </div>

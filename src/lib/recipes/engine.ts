@@ -8,6 +8,7 @@ import type {
   SqlFunction,
   RecipeAggregation,
   RecipeSegmentBy,
+  RecipeRatio,
   SchemaSnapshot,
 } from "@/types";
 import { compileToSql, RULE_OPERATORS } from "@/lib/rules";
@@ -99,9 +100,18 @@ export function buildRecipeQuery(
       aggSelect.push(`${segmentByCase} AS ${sqlIdent(config.segmentBy.alias)}`);
     }
 
-    // Then aggregation expressions
+    // Then aggregation expressions. A conditional aggregation
+    // aggregates only the rows its filter matches: AGG(...) FILTER (WHERE ...).
     for (const agg of config.aggregations) {
-      aggSelect.push(buildAggregationExpression(agg, config.baseObject));
+      if (agg.filter && agg.filter.rules.length > 0) {
+        const { clause, nextIdx } = buildFilterClause(agg.filter, config.baseObject, paramIdx, params);
+        paramIdx = nextIdx;
+        aggSelect.push(
+          `${buildAggregateValueExpression(agg, config.baseObject)} FILTER (WHERE ${clause}) AS ${sqlIdent(agg.alias)}`
+        );
+      } else {
+        aggSelect.push(buildAggregationExpression(agg, config.baseObject));
+      }
     }
 
     // Computed fields still available in aggregation mode
@@ -183,8 +193,7 @@ export function buildRecipeQuery(
 
   const limitClause = buildLimit(config.limit);
 
-  // Assemble
-  const sql = [
+  const coreParts = [
     `SELECT ${selectParts.join(",\n       ")}`,
     `FROM ${fromClause}`,
     ...joinClauses,
@@ -193,6 +202,33 @@ export function buildRecipeQuery(
       ? `GROUP BY ${groupByParts.join(", ")}`
       : "",
     havingClause ? `HAVING ${havingClause}` : "",
+  ].filter(Boolean);
+
+  // Ratio columns divide one aggregation output by another
+  // (or by a constant), so they are computed over the aggregated rows: the
+  // query becomes a subquery and ORDER BY / LIMIT move outside it, where they
+  // can also name a ratio. Without ratios the SQL is byte-identical to before.
+  if (config.ratios && config.ratios.length > 0) {
+    const ratioSelect: string[] = [];
+    for (const ratio of config.ratios) {
+      const { expr, nextIdx } = buildRatioExpression(ratio, paramIdx, params);
+      paramIdx = nextIdx;
+      ratioSelect.push(`${expr} AS ${sqlIdent(ratio.alias)}`);
+    }
+    const wrapped = [
+      `SELECT q.*, ${ratioSelect.join(",\n       ")}`,
+      `FROM (\n${coreParts.join("\n")}\n) AS q`,
+      orderByParts.length > 0 ? `ORDER BY ${orderByParts.join(", ")}` : "",
+      `LIMIT ${limitClause}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return { sql: wrapped, params };
+  }
+
+  // Assemble
+  const sql = [
+    ...coreParts,
     orderByParts.length > 0
       ? `ORDER BY ${orderByParts.join(", ")}`
       : "",
@@ -202,6 +238,45 @@ export function buildRecipeQuery(
     .join("\n");
 
   return { sql, params };
+}
+
+/** A ratio side as a list of aggregation aliases (one alias, or several multiplied together). */
+function ratioAliases(side: unknown): string[] {
+  return Array.isArray(side) ? side.map(String) : [String(side)];
+}
+
+/**
+ * One ratio column over the aggregated subquery `q`: numerator / denominator x
+ * multiplier, rounded. Every number is bound as a parameter; the aliases are
+ * quoted identifiers that validateRecipeConfig has matched to aggregation
+ * outputs. A zero or NULL denominator yields NULL, never a division error.
+ */
+function buildRatioExpression(
+  ratio: RecipeRatio,
+  startIdx: number,
+  params: unknown[]
+): { expr: string; nextIdx: number } {
+  let idx = startIdx;
+  const product = (aliases: string | string[]) =>
+    // "+ 0.0" makes a COUNT (bigint) numeric so the division is not integer division.
+    ratioAliases(aliases).map((a) => `(q.${sqlIdent(a)} + 0.0)`).join(" * ");
+  const numerator = `(${product(ratio.numerator)})`;
+  let denominator: string;
+  if (ratio.denominator !== undefined && ratio.denominator !== null) {
+    denominator = `(${product(ratio.denominator)})`;
+  } else {
+    params.push(Number(ratio.denominatorValue));
+    denominator = `$${idx}::numeric`;
+    idx++;
+  }
+  params.push(ratio.multiplier ?? 1);
+  const multiplierIdx = idx++;
+  params.push(ratio.decimals ?? 4);
+  const decimalsIdx = idx++;
+  return {
+    expr: `ROUND(${numerator} / NULLIF(${denominator}, 0) * $${multiplierIdx}::numeric, $${decimalsIdx}::int)`,
+    nextIdx: idx,
+  };
 }
 
 /**
@@ -899,7 +974,16 @@ export const VALID_FILTER_OPERATORS = [
   "contains", "not_contains", "starts_with", "ends_with",
   "is_null", "is_not_null", "in", "not_in", "between",
   "in_last_days", "this_quarter", "this_year",
+  // Relative periods for guided metrics
+  "this_month", "last_month", "last_quarter", "last_year",
+  "in_next_days", "older_than_days", "before_today",
 ] as const;
+
+/** The fiscal year's first month (2-12) carried as a period filter's value, or null for calendar periods. */
+function fiscalStartMonth(value: unknown): number | null {
+  const v = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+  return /^(1[0-2]|[2-9])$/.test(v) ? Number(v) : null;
+}
 
 // ─── Comparison values ────────────────────────────────
 //
@@ -953,10 +1037,10 @@ function comparisonValueError(op: string, value: unknown, numberOnly: boolean): 
       return `needs two values of the same kind (${wanted} each) separated by a comma for "between", got ${shown}`;
     }
   }
-  if (op === "in_last_days") {
+  if (op === "in_last_days" || op === "in_next_days" || op === "older_than_days") {
     const v = typeof value === "number" ? String(value) : String(value ?? "").trim();
     if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 36500) {
-      return `needs a whole number of days from 1 to 36500 for "in_last_days", got ${shown}`;
+      return `needs a whole number of days from 1 to 36500 for "${op}", got ${shown}`;
     }
   }
   return null;
@@ -1071,13 +1155,58 @@ function buildOperator(
         newIdx: paramIdx + 1,
       };
     case "this_quarter":
+    case "this_year":
+    case "last_quarter":
+    case "last_year": {
+      // A value of 2-12 is the fiscal year's first month: periods
+      // start that many months after the calendar ones. Anything else is the
+      // calendar period, so existing this_quarter/this_year SQL is unchanged.
+      const unit = op.endsWith("quarter") ? "quarter" : "year";
+      const length = unit === "quarter" ? "3 months" : "1 year";
+      const fiscal = fiscalStartMonth(value);
+      let start: string;
+      let next = paramIdx;
+      if (fiscal) {
+        params.push(fiscal - 1);
+        start = `(DATE_TRUNC(${sqlLiteral(unit)}, ${UTC_NOW} - make_interval(months => $${paramIdx}::int)) + make_interval(months => $${paramIdx}::int))`;
+        next = paramIdx + 1;
+      } else {
+        start = `DATE_TRUNC(${sqlLiteral(unit)}, ${UTC_NOW})`;
+      }
+      if (op.startsWith("last")) start = `(${start} - INTERVAL ${sqlLiteral(length)})`;
       return {
-        sql: `${ts()} >= DATE_TRUNC('quarter', ${UTC_NOW}) AND ${ts()} < DATE_TRUNC('quarter', ${UTC_NOW}) + INTERVAL '3 months'`,
+        sql: `${ts()} >= ${start} AND ${ts()} < ${start} + INTERVAL ${sqlLiteral(length)}`,
+        newIdx: next,
+      };
+    }
+    case "this_month":
+    case "last_month": {
+      const start = op === "this_month"
+        ? `DATE_TRUNC('month', ${UTC_NOW})`
+        : `(DATE_TRUNC('month', ${UTC_NOW}) - INTERVAL '1 month')`;
+      return {
+        sql: `${ts()} >= ${start} AND ${ts()} < ${start} + INTERVAL '1 month'`,
         newIdx: paramIdx,
       };
-    case "this_year":
+    }
+    // From the start of today (UTC) through the next N days.
+    case "in_next_days":
+      params.push(Number(String(value).trim()));
       return {
-        sql: `${ts()} >= DATE_TRUNC('year', ${UTC_NOW}) AND ${ts()} < DATE_TRUNC('year', ${UTC_NOW}) + INTERVAL '1 year'`,
+        sql: `${ts()} >= DATE_TRUNC('day', ${UTC_NOW}) AND ${ts()} < DATE_TRUNC('day', ${UTC_NOW}) + make_interval(days => $${paramIdx}::int + 1)`,
+        newIdx: paramIdx + 1,
+      };
+    // More than N days ago (e.g. a deal last touched over 30 days ago).
+    case "older_than_days":
+      params.push(Number(String(value).trim()));
+      return {
+        sql: `${ts()} < ${UTC_NOW} - make_interval(days => $${paramIdx}::int)`,
+        newIdx: paramIdx + 1,
+      };
+    // Before the start of today (UTC), e.g. a close date already passed.
+    case "before_today":
+      return {
+        sql: `${ts()} < DATE_TRUNC('day', ${UTC_NOW})`,
         newIdx: paramIdx,
       };
     default:
@@ -1497,6 +1626,62 @@ export function validateRecipeConfig(config: RecipeConfig): string[] {
         checkQualifiedField(agg.field, "Aggregation");
       }
     }
+    // Conditional aggregation: base-object filters only, no joins.
+    if (agg.filter !== undefined && agg.filter !== null) {
+      if (!isFilterGroup(agg.filter)) {
+        errors.push(`Aggregation "${agg.alias}" filter must be a filter group`);
+      } else {
+        if (config.joins.length > 0) {
+          errors.push(`Aggregation "${agg.alias}" has a filter, which is not supported in a recipe with joins`);
+        }
+        checkFilterGroup(agg.filter, `Aggregation "${agg.alias}" filter`);
+      }
+    }
+  }
+
+  // Ratio columns: each divides one aggregation output by another or by a constant.
+  if (config.ratios !== undefined && config.ratios !== null) {
+    if (!Array.isArray(config.ratios)) {
+      errors.push("Ratios must be a list");
+    } else if (config.ratios.length > 0) {
+      const aggAliasSet = new Set(config.aggregations.map((a) => a.alias));
+      if (config.aggregations.length === 0) errors.push("Ratios require at least one aggregation");
+      if (config.joins.length > 0) errors.push("Ratios are not supported in a recipe with joins");
+      for (const ratio of config.ratios) {
+        const name = isNonEmptyString(ratio?.alias) ? ratio.alias : "?";
+        if (!isNonEmptyString(ratio?.alias)) {
+          errors.push("Ratio is missing its alias");
+        } else if (!ALIAS_RE.test(ratio.alias)) {
+          errors.push(`Ratio alias "${ratio.alias}" contains invalid characters`);
+        }
+        // A side is one aggregation alias or a non-empty list of them (multiplied).
+        const validSide = (side: unknown) => {
+          const list = Array.isArray(side) ? side : [side];
+          return list.length > 0 && list.length <= 4 && list.every((a) => isNonEmptyString(a) && aggAliasSet.has(a));
+        };
+        if (!validSide(ratio?.numerator)) {
+          errors.push(`Ratio "${name}" numerator must name an aggregation alias`);
+        }
+        const hasDenominatorAlias = ratio?.denominator !== undefined && ratio?.denominator !== null;
+        const hasDenominatorValue = ratio?.denominatorValue !== undefined && ratio?.denominatorValue !== null;
+        if (hasDenominatorAlias === hasDenominatorValue) {
+          errors.push(`Ratio "${name}" needs exactly one of denominator (an aggregation alias) or denominatorValue (a number)`);
+        } else if (hasDenominatorAlias && !validSide(ratio.denominator)) {
+          errors.push(`Ratio "${name}" denominator must name an aggregation alias`);
+        } else if (hasDenominatorValue && (typeof ratio.denominatorValue !== "number" || !Number.isFinite(ratio.denominatorValue))) {
+          errors.push(`Ratio "${name}" denominatorValue must be a finite number`);
+        }
+        if (ratio?.multiplier !== undefined && (typeof ratio.multiplier !== "number" || !Number.isFinite(ratio.multiplier))) {
+          errors.push(`Ratio "${name}" multiplier must be a finite number`);
+        }
+        if (
+          ratio?.decimals !== undefined &&
+          (typeof ratio.decimals !== "number" || !Number.isInteger(ratio.decimals) || ratio.decimals < 0 || ratio.decimals > 8)
+        ) {
+          errors.push(`Ratio "${name}" decimals must be a whole number from 0 to 8`);
+        }
+      }
+    }
   }
 
   if (config.having) {
@@ -1526,6 +1711,10 @@ export function validateRecipeConfig(config: RecipeConfig): string[] {
             );
           }
           const field = leaf.field;
+          if (config.aggregations.some((a) => a.alias === field && a.filter && a.filter.rules?.length > 0)) {
+            errors.push(`HAVING cannot use the filtered aggregation "${field}"`);
+            continue;
+          }
           // A rebuilt aggregate is numeric, so it compares with numbers only.
           const valueError = comparisonValueError(leaf.op, leaf.value, aggAliases.has(field));
           if (valueError) errors.push(`HAVING rule on "${field}" ${valueError}`);
@@ -1562,6 +1751,7 @@ export function validateRecipeConfig(config: RecipeConfig): string[] {
   pushName(config.segmentBy?.alias);
   if (aggregating) for (const agg of config.aggregations) pushName(agg.alias);
   for (const computed of config.computedFields ?? []) pushName(computed.alias);
+  if (aggregating && Array.isArray(config.ratios)) for (const ratio of config.ratios) pushName(ratio?.alias);
 
   // Two outputs with one name collapse into one key in every result row.
   const duplicateNames = [...new Set(outputNames.filter((n, i) => outputNames.indexOf(n) !== i))];

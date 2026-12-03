@@ -1,6 +1,21 @@
 import type { FilterGroup, FilterRule } from "@/types";
 
-export type ReportColumnFormat = "currency" | "count" | "days" | "month" | "outcome" | "text";
+export type ReportColumnFormat =
+  | "currency"
+  | "count"
+  | "days"
+  | "month"
+  | "outcome"
+  | "text"
+  // Guided metrics: ratios, plain numbers, coverage multiples, quarters,
+  // and ID columns the caller resolves to names before formatting.
+  | "percent"
+  | "number"
+  | "multiple"
+  | "quarter"
+  | "owner"
+  | "stage"
+  | "pipeline";
 
 export interface ReportColumn {
   key: string;
@@ -39,6 +54,23 @@ export function formatReportValue(value: unknown, format: ReportColumnFormat, cu
       const d = new Date(String(value));
       if (Number.isNaN(d.getTime())) return String(value);
       return d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+    }
+    case "percent": {
+      const n = toNumber(value);
+      return n === null ? String(value) : `${n.toFixed(1)}%`;
+    }
+    case "number": {
+      const n = toNumber(value);
+      return n === null ? String(value) : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+    }
+    case "multiple": {
+      const n = toNumber(value);
+      return n === null ? String(value) : `${n.toFixed(2)}x`;
+    }
+    case "quarter": {
+      const d = new Date(String(value));
+      if (Number.isNaN(d.getTime())) return String(value);
+      return `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`;
     }
     case "outcome":
       if (value === true || value === "true") return "Won";

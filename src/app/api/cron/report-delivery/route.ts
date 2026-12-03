@@ -7,6 +7,7 @@ import { parseRecipeConfig } from "@/lib/recipes/config-schema";
 import { computeNextRun } from "@/lib/data-quality/engine";
 import { sendDeliveryEmail } from "@/lib/dashboard/schedule-engine";
 import { resolveReportConfig } from "@/app/api/reports/[id]/run/route";
+import { isRecipeBackedReport } from "@/lib/reports/source";
 import { withCronLock } from "@/lib/cron/lock";
 import { recordCronHeartbeat } from "@/lib/cron/heartbeat";
 import { env } from "@/lib/env";
@@ -127,7 +128,7 @@ async function executeReportDeliveryCron(): Promise<NextResponse> {
       }
 
       let linkedRecipe: { id: string; orgId: string; config: unknown } | null = null;
-      if (report.sourceType === "recipe" && report.recipeId) {
+      if (isRecipeBackedReport(report.sourceType) && report.recipeId) {
         // Scoped to the report's org: a report must never run another org's recipe config.
         const [recipe] = await db
           .select()

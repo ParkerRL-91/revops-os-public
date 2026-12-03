@@ -238,6 +238,7 @@ export const AUDIT_ACTIONS = {
   ANNOTATION_DELETE: "annotation.delete",
   // Reports
   REPORT_CREATE: "report.create",
+  REPORT_UPDATE: "report.update",
   // Cross-dashboard schedules (src/app/api/schedules)
   SCHEDULE_CREATE: "schedule.create",
   SCHEDULE_UPDATE: "schedule.update",
