@@ -22,6 +22,7 @@ import { loadPriceBookContext } from "./price-book-store";
 import { readCatalog, type ProductReader } from "./products";
 import { stagedPricingInput, type StagedLine, type StagedPricingProblem } from "./staged-lines";
 import type { AppliedRule } from "./rules/types";
+import { lineTerm, termTotals, type TermTotals } from "./term";
 
 export interface StagedLinePrice {
   key: string;
@@ -36,6 +37,10 @@ export interface StagedLinePrice {
   bookNote: "currency" | null;
   /** A book line edited in HubSpot away from the price the app last wrote. */
   manualEdit: { hubspotPrice: number; writtenPrice: number } | null;
+  /** The billing frequency (null: one-time), the term in months and the line's term value (amount x periods). */
+  frequency?: string | null;
+  termMonths?: number | null;
+  termValue?: number;
 }
 
 export interface StagedPricingResult {
@@ -48,6 +53,24 @@ export interface StagedPricingResult {
   /** Information about a line that does not block the push, such as a flat price HubSpot cannot hold to the cent. */
   notices: StagedPricingProblem[];
   totals: { list: number; computed: number; discountAmount: number };
+  /** ACV, TCV, ARR and one-time fees of the lines as they will push (term.ts). */
+  termTotals?: TermTotals;
+}
+
+/**
+ * Adds each line's frequency, term and term value, and the quote's term totals. The term is
+ * the staged line's (12 for a year row), the frequency the pricing input's (HubSpot's or the catalog's).
+ */
+export function withTerms<T extends Omit<StagedPricingResult, "pricingEnabled" | "activeRuleCount">>(staged: StagedLine[], input: DealPricingInput, result: T): T {
+  const stagedByKey = new Map(staged.map((l) => [l.key, l]));
+  const frequencyById = new Map(input.lineItems.map((li) => [li.lineItemId, li.recurringBillingPeriod]));
+  const lines = result.lines.map((line) => {
+    const s = stagedByKey.get(line.key);
+    const frequency = frequencyById.get(s?.hubspotId ?? line.key) ?? null;
+    const t = lineTerm({ amount: line.amount, frequency, termMonths: s?.termMonths ?? null });
+    return { ...line, frequency, termMonths: t.termMonths, termValue: t.termCents / 100 };
+  });
+  return { ...result, lines, termTotals: termTotals(lines.map((l) => ({ amount: l.amount, frequency: l.frequency, termMonths: l.termMonths }))) };
 }
 
 function flatRoundingMessage(line: DealPricingLine): string {
@@ -137,8 +160,8 @@ export async function priceStagedLines(
   const newProductIds = staged.filter((line) => !line.hubspotId).map((line) => line.productId);
   const catalog = await readCatalog(products, live.currency, newProductIds);
   const { input, problems } = stagedPricingInput(live, staged, catalog, book);
-  if (!pricingEnabled) return { ...summarizeStagedPricing(staged, input, null, problems), pricingEnabled, activeRuleCount: 0 };
+  if (!pricingEnabled) return { ...withTerms(staged, input, summarizeStagedPricing(staged, input, null, problems)), pricingEnabled, activeRuleCount: 0 };
   const rules = (await loadActiveRules(orgId)).map(toRuleInput);
   const pricing = priceDeal(dealId, input, rules, await loadPinningOverrides(orgId, dealId));
-  return { ...summarizeStagedPricing(staged, input, pricing, problems), pricingEnabled, activeRuleCount: rules.length };
+  return { ...withTerms(staged, input, summarizeStagedPricing(staged, input, pricing, problems)), pricingEnabled, activeRuleCount: rules.length };
 }

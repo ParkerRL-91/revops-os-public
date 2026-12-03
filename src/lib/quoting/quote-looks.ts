@@ -133,6 +133,9 @@ export const BASE_CSS = `
   border-top:var(--total-border,2px solid var(--ink)); border-bottom:var(--total-border-b,none);
   background:var(--total-fill,transparent); color:var(--total-color,var(--ink)); font-family:var(--fig-font,var(--body-font));
 }
+/* The rows above the grand total (recurring per year, one-time, ACV, or one per contract year) */
+.q-subtotal .q-total-label{ text-align:right; padding:6px 10px; font-size:10.5px; letter-spacing:.04em; color:var(--muted); }
+.q-subtotal .q-total-val{ text-align:right; padding:6px 10px; font-variant-numeric:tabular-nums; font-family:var(--fig-font,var(--body-font)); color:var(--ink); white-space:nowrap; }
 /* sections */
 .q-sections{ display:flex; flex-direction:column; gap:var(--section-gap); }
 .q-section{ background:var(--sec-bg,transparent); border:var(--sec-border,0); border-radius:var(--sec-radius,0); padding:var(--sec-pad,0); }

@@ -15,7 +15,7 @@ export const DEAL_PROPERTIES = [
 
 export const COMPANY_PROPERTIES = ["name", "country"];
 
-export const LINE_ITEM_PROPERTIES = ["hs_sku", "name", "hs_product_id", "amount", "quantity", "price", "recurringbillingfrequency", "hs_discount_percentage", "discount", "hs_recurring_billing_start_date"];
+export const LINE_ITEM_PROPERTIES = ["hs_sku", "name", "hs_product_id", "amount", "quantity", "price", "recurringbillingfrequency", "hs_discount_percentage", "discount", "hs_recurring_billing_start_date", "hs_recurring_billing_period", "hs_term_in_months"];
 
 // HubSpot returns hs_object_id on every record read whether or not it is requested, so a condition
 // on the record id also matches; the condition builder offers it alongside DEAL_PROPERTIES.

@@ -23,6 +23,8 @@ import type { StagedLine } from "./staged-lines";
 import type { CatalogProduct } from "./products";
 import type { StagedPricingResult } from "./staged-pricing";
 import type { PushConflict, PushMismatch, PlannedCreate } from "./line-push";
+import type { TermCheck } from "./term-check";
+import type { ShapeChange } from "./term-lines";
 
 export type * from "./types";
 
@@ -202,6 +204,9 @@ export interface QuoteLinesPushResult {
   repriceStatus: "NOOP" | "WRITTEN" | "SKIPPED";
   mismatches: PushMismatch[];
   lines: StagedLine[];
+  /** Term lines merged into one HubSpot line or written per year, and HubSpot's own TCV / ACV check. */
+  shapeChanges?: ShapeChange[];
+  termCheck?: TermCheck | null;
 }
 
 /** The push's refusal or failure, with what the panel needs to explain it. */

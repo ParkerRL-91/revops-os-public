@@ -16,6 +16,9 @@ import type { CatalogProduct } from '@/lib/quoting/products';
 import type { StagedPricingResult } from '@/lib/quoting/staged-pricing';
 import { MAX_UPLIFT_PERCENT, MAX_YEARS, multiYearLines, StagedLineInputError, type StagedLine } from '@/lib/quoting/staged-lines';
 import { formatAmount } from '@/lib/quoting/render-doc';
+import { canEditByYear, expandByYear, groupRows, mergeYears, shapeForPush, yearOf } from '@/lib/quoting/term-lines';
+import { formatTermMonths, frequencyLabel, MAX_TERM_MONTHS } from '@/lib/quoting/term';
+import { termCheckMessage, type TermCheck } from '@/lib/quoting/term-check';
 
 const newKey = () => `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -39,10 +42,78 @@ function pendingChanges(lines: StagedLine[]): Change {
       const what: string[] = [];
       if (line.quantity !== line.baseline.quantity) what.push(`quantity ${line.baseline.quantity} to ${line.quantity}`);
       if (line.startDate !== line.baseline.startDate) what.push(`start date ${line.baseline.startDate ?? 'none'} to ${line.startDate ?? 'none'}`);
+      // The term and discount the rep staged (a year row's 12 months is shown as a shape change instead).
+      if (!line.group && line.termMonths != null && line.baseline.termMonths != null && line.termMonths !== line.baseline.termMonths) {
+        what.push(`term ${formatTermMonths(line.baseline.termMonths)} to ${formatTermMonths(line.termMonths)}`);
+      }
+      if (line.discountPercent != null && line.discountPercent !== (line.baseline.discountPercent ?? 0)) {
+        what.push(`discount ${line.baseline.discountPercent ?? 0}% to ${line.discountPercent}%`);
+      }
       if (what.length > 0) change.updates.push({ line, what: what.join(', ') });
     }
   }
   return change;
+}
+
+/**
+ * The Term cell: a one-time line says so; a single recurring line edits its term in months
+ * and, when it spans whole years, can be edited year by year; a year row says which year it is, and
+ * year 1 offers "Same every year" to merge the rows back.
+ */
+function TermCell({
+  line,
+  lines,
+  onChange,
+  update,
+}: {
+  line: StagedLine;
+  lines: StagedLine[];
+  onChange: (next: StagedLine[]) => void;
+  update: (patch: Partial<StagedLine>) => void;
+}) {
+  const year = yearOf(lines, line.key);
+  if (year) {
+    const rows = groupRows(lines).get(line.group as string) ?? [];
+    return (
+      <div className="text-xs text-foreground-secondary" data-testid="line-term-year">
+        <p>
+          Year {year.index + 1} of {year.count} · 12 months
+        </p>
+        {year.index === 0 && rows.length > 1 && (
+          <button type="button" onClick={() => onChange(mergeYears(lines, line.group as string))} className="mt-1 font-medium text-accent hover:text-accent-hover" data-testid="line-same-every-year">
+            Same every year
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!line.frequency && line.termMonths == null) return <span className="text-xs text-foreground-muted">One-time</span>;
+  return (
+    <div>
+      <label className="flex items-center gap-1 text-xs text-foreground-secondary">
+        <input
+          type="number"
+          min="1"
+          max={MAX_TERM_MONTHS}
+          step="1"
+          aria-label={`Term in months of ${line.name}`}
+          value={line.termMonths ?? 12}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (Number.isInteger(n) && n >= 1 && n <= MAX_TERM_MONTHS) update({ termMonths: n });
+          }}
+          className={`${input} w-20`}
+          data-testid="line-term-months"
+        />
+        months
+      </label>
+      {canEditByYear(line) && (
+        <button type="button" onClick={() => onChange(expandByYear(lines, line.key, newKey))} className="mt-1 text-xs font-medium text-accent hover:text-accent-hover" data-testid="line-edit-each-year">
+          Edit each year
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ProductPicker({
@@ -145,7 +216,7 @@ function ProductPicker({
             )}
             {recurring && (
               <label className="text-xs text-foreground-secondary">
-                Contract years (one line per year)
+                Contract years (one line; with an uplift, one line per year)
                 <input type="number" min="1" max={MAX_YEARS} step="1" value={years} onChange={(e) => setYears(e.target.value)} className={input} data-testid="product-years" />
               </label>
             )}
@@ -262,6 +333,8 @@ export function QuoteLinesStep({
   const [reloading, setReloading] = useState(false);
   const [pinning, setPinning] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
+  // HubSpot's own TCV / ACV check from the last push, kept on the quote draft.
+  const [termCheck, setTermCheck] = useState<TermCheck | null>(null);
   const pricingSeq = useRef(0);
 
   // Load: the draft's staged lines, or the deal's live lines when the quote has never staged any.
@@ -274,6 +347,7 @@ export function QuoteLinesStep({
         const saved = (quote.payload as { lines?: StagedLine[] } | null)?.lines;
         const next = saved ?? (await quoteLinesApi.live(quoteId)).lines;
         if (cancelled) return;
+        setTermCheck((quote.payload as { termCheck?: TermCheck } | null)?.termCheck ?? null);
         savedKey.current = saved ? JSON.stringify(saved) : null;
         setLines(next);
       } catch (err) {
@@ -323,7 +397,12 @@ export function QuoteLinesStep({
   const priceByKey = useMemo(() => new Map((pricing?.lines ?? []).map((line) => [line.key, line])), [pricing]);
   const problemByKey = useMemo(() => new Map((pricing?.problems ?? []).map((p) => [p.key, p.message])), [pricing]);
   const noticeByKey = useMemo(() => new Map((pricing?.notices ?? []).map((n) => [n.key, n.message])), [pricing]);
-  const change = useMemo(() => pendingChanges(lines ?? []), [lines]);
+  // The HubSpot shape each term line will push as: the server decides the same way, from list prices.
+  const shape = useMemo(
+    () => shapeForPush(lines ?? [], (line) => priceByKey.get(line.key)?.listUnitPrice ?? null),
+    [lines, priceByKey]
+  );
+  const change = useMemo(() => pendingChanges(shape.lines), [shape]);
   const changeCount = change.creates.length + change.updates.length + change.archives.length;
 
   const update = (key: string, patch: Partial<StagedLine>) => {
@@ -358,6 +437,7 @@ export function QuoteLinesStep({
       const result = await quoteLinesApi.push(quoteId);
       setConfirming(false);
       setPushed(result);
+      setTermCheck(result.termCheck ?? null);
       savedKey.current = JSON.stringify(result.lines);
       setLines(result.lines);
     } catch (err) {
@@ -558,9 +638,12 @@ export function QuoteLinesStep({
                 <th className={cell}>Product</th>
                 <th className={`${cell} w-28`}>Quantity</th>
                 <th className={`${cell} w-40`}>Billing start date</th>
+                <th className={`${cell} w-44`}>Term</th>
+                <th className={`${cell} w-24`}>Discount %</th>
                 <th className={`${cell} w-32 text-right`}>List price</th>
                 <th className={`${cell} w-32 text-right`}>Price each</th>
-                <th className={`${cell} w-36 text-right`}>Amount</th>
+                <th className={`${cell} w-36 text-right`}>Amount per period</th>
+                <th className={`${cell} w-36 text-right`}>Term total</th>
                 <th className={`${cell} w-12`}>
                   <span className="sr-only">Remove</span>
                 </th>
@@ -676,11 +759,44 @@ export function QuoteLinesStep({
                         />
                       )}
                     </td>
+                    <td className={cell} data-testid="line-term">
+                      {!line.removed && <TermCell line={line} lines={lines} onChange={(next) => { setPushed(null); setLines(next); }} update={(patch) => update(line.key, patch)} />}
+                    </td>
+                    <td className={cell}>
+                      {!line.removed && (
+                        <>
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="any"
+                            aria-label={`Discount percent of ${line.name}`}
+                            value={line.discountPercent ?? ''}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === '') return update(line.key, { discountPercent: line.hubspotId ? 0 : null });
+                              const n = Number(raw);
+                              if (Number.isFinite(n) && n >= 0 && n <= 100) update(line.key, { discountPercent: n });
+                            }}
+                            className={input}
+                            data-testid="line-discount"
+                          />
+                          {line.discountPerUnit ? (
+                            <p className="mt-1 text-xs text-foreground-muted">{formatAmount(line.discountPerUnit, currency)} off each</p>
+                          ) : null}
+                        </>
+                      )}
+                    </td>
                     <td className={numberCell} data-testid="line-list-price">{!line.removed && price ? formatAmount(price.listUnitPrice, currency) : null}</td>
                     <td className={numberCell} data-testid="line-price">
                       {!line.removed && price ? formatAmount(price.unitPrice, currency) : !line.removed && !problem ? <span className="inline-block h-4 w-16 animate-pulse rounded bg-background-tertiary" /> : null}
                     </td>
-                    <td className={`${numberCell} font-medium text-foreground`} data-testid="line-amount">{!line.removed && price ? formatAmount(price.amount, currency) : null}</td>
+                    <td className={`${numberCell} font-medium text-foreground`} data-testid="line-amount">
+                      {!line.removed && price ? formatAmount(price.amount, currency) : null}
+                      {!line.removed && price ? <span className="block text-xs font-normal text-foreground-muted">{frequencyLabel(price.frequency ?? null)}</span> : null}
+                    </td>
+                    <td className={numberCell} data-testid="line-term-total">{!line.removed && price?.termValue !== undefined ? formatAmount(price.termValue, currency) : null}</td>
                     <td className={cell}>
                       {line.removed ? (
                         <button type="button" onClick={() => update(line.key, { removed: false })} className="text-xs font-medium text-accent hover:text-accent-hover" data-testid="line-keep">
@@ -700,28 +816,65 @@ export function QuoteLinesStep({
             {pricing && !pricingError && active.length > 0 && (
               <tfoot className="border-t border-border bg-background-secondary text-sm" data-testid="lines-total">
                 <tr>
-                  <td className={cell} colSpan={5}>
-                    List total
+                  <td className={cell} colSpan={7}>
+                    List total for one billing period
                   </td>
                   <td className={numberCell}>{formatAmount(pricing.totals.list, currency)}</td>
-                  <td />
+                  <td colSpan={2} />
                 </tr>
                 {pricing.totals.discountAmount !== 0 && (
                   <tr>
-                    <td className={cell} colSpan={5}>
+                    <td className={cell} colSpan={7}>
                       Pricing rule and HubSpot line discounts
                     </td>
                     <td className={numberCell}>{formatAmount(-pricing.totals.discountAmount, currency)}</td>
-                    <td />
+                    <td colSpan={2} />
                   </tr>
                 )}
-                <tr className="font-semibold text-foreground">
-                  <td className={cell} colSpan={5}>
-                    Quote total after the push
+                <tr>
+                  <td className={cell} colSpan={7}>
+                    Amount for one billing period after the push
                   </td>
                   <td className={numberCell}>{formatAmount(pricing.totals.computed, currency)}</td>
-                  <td />
+                  <td colSpan={2} />
                 </tr>
+                {pricing.termTotals && (
+                  <>
+                    <tr data-testid="lines-total-recurring">
+                      <td className={cell} colSpan={8}>
+                        Recurring per year
+                      </td>
+                      <td className={numberCell}>{formatAmount(pricing.termTotals.recurringAnnual, currency)}</td>
+                      <td />
+                    </tr>
+                    <tr data-testid="lines-total-one-time">
+                      <td className={cell} colSpan={8}>
+                        One-time fees
+                      </td>
+                      <td className={numberCell}>{formatAmount(pricing.termTotals.oneTime, currency)}</td>
+                      <td />
+                    </tr>
+                    <tr data-testid="lines-total-acv">
+                      <td className={cell} colSpan={8}>
+                        Annual contract value (ACV)
+                      </td>
+                      <td className={numberCell}>{formatAmount(pricing.termTotals.acv, currency)}</td>
+                      <td />
+                    </tr>
+                    <tr className="font-semibold text-foreground" data-testid="lines-total-tcv">
+                      <td className={cell} colSpan={8}>
+                        Total contract value (TCV) after the push
+                      </td>
+                      <td className={numberCell}>{formatAmount(pricing.termTotals.tcv, currency)}</td>
+                      <td />
+                    </tr>
+                    <tr>
+                      <td className={`${cell} text-xs font-normal text-foreground-muted`} colSpan={10} data-testid="lines-total-method">
+                        Each line&apos;s term total is its amount per billing period times the billing periods in its term. ACV counts each recurring line for one year (its whole term when that is shorter) plus one-time fees, as HubSpot&apos;s annual contract value does; TCV counts every line for its whole term and one-time fees once.
+                      </td>
+                    </tr>
+                  </>
+                )}
               </tfoot>
             )}
           </table>
@@ -745,6 +898,24 @@ export function QuoteLinesStep({
             Add a product
           </button>
         )
+      )}
+
+      {termCheck?.status === 'mismatch' && (
+        <div className="rounded-md border border-warning bg-warning-muted px-3 py-2 text-sm text-foreground" role="alert" data-testid="term-check-warning">
+          <p className="flex items-start gap-1.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            {termCheckMessage(termCheck, (n) => formatAmount(n, currency))} Nothing was changed; check the lines&apos; terms and billing frequencies in HubSpot.
+          </p>
+          {termCheck.lines.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-foreground-secondary">
+              {termCheck.lines.map((l) => (
+                <li key={l.hubspotId}>
+                  {l.name}: HubSpot {l.hubspotTcv === null ? 'has no total contract value' : formatAmount(l.hubspotTcv, currency)}, this quote {formatAmount(l.quoteTcv, currency)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {pushed && (
@@ -849,6 +1020,13 @@ export function QuoteLinesStep({
             ))}
             {change.archives.map((l) => (
               <li key={l.key}>Remove {l.name} from the deal</li>
+            ))}
+            {shape.changes.map((c) => (
+              <li key={`shape-${c.name}`} data-testid="push-shape-change">
+                {c.kind === 'merge'
+                  ? `${c.name}: the ${c.years} years are the same, so they are written as one line of ${formatTermMonths(c.years * 12)}`
+                  : `${c.name}: the years differ, so each of the ${c.years} years is written as its own 12-month line`}
+              </li>
             ))}
             {lines
               .filter((l) => !l.removed && priceByKey.get(l.key)?.manualEdit && !priceByKey.get(l.key)?.overridden)

@@ -209,6 +209,7 @@ export function ApprovalReview({
     currency: snapshot.currency,
     validUntil: snapshot.validUntil,
     quoteDate: new Date().toISOString().slice(0, 10),
+    lineItems: snapshot.lineItems,
   };
 
   return (
@@ -218,7 +219,7 @@ export function ApprovalReview({
         <p className="mt-1 text-sm text-foreground-muted">Quote: {snapshot.title}</p>
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
           <div>
-            <dt className="text-xs uppercase tracking-wide text-foreground-muted">Deal total</dt>
+            <dt className="text-xs uppercase tracking-wide text-foreground-muted">Total contract value</dt>
             <dd className="text-foreground">{formatAmount(snapshot.amount, snapshot.currency)}</dd>
           </div>
           <div>

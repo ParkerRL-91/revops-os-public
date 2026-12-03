@@ -104,7 +104,7 @@ function renderTableHtml(
   const table = buildRenderedTable(lineItems, columnConfig, currency);
   if (table.columns.length === 0) return "";
 
-  const termCol = (key: string) => key === "recurringBillingPeriod";
+  const termCol = (key: string) => key === "recurringBillingPeriod" || key === "term";
   const head = table.columns
     .map(
       (column) =>
@@ -130,20 +130,22 @@ function renderTableHtml(
 
   let foot = "";
   if (table.showTotalRow) {
-    // The value goes under the money column, wherever the template put it.
+    // The value goes under the money column, wherever the template put it. One row per totals-block
+    // entry: sub-rows first, the grand total (TCV) last, as the on-screen document does.
     const { labelSpan, trailingSpan } = totalRowLayout(table.columns);
-    const label =
-      labelSpan > 0
-        ? `<td class="q-total-label" colspan="${labelSpan}">${escapeHtml(table.totalLabel)}</td>`
-        : "";
-    const value = `<td class="q-total-val q-num">${escapeHtml(table.totalFormatted)}</td>`;
-    const trailing =
-      trailingSpan > 0
-        ? labelSpan > 0
-          ? `<td colspan="${trailingSpan}"></td>`
-          : `<td class="q-total-label" colspan="${trailingSpan}">${escapeHtml(table.totalLabel)}</td>`
-        : "";
-    foot = `<tfoot><tr class="q-total">${label}${value}${trailing}</tr></tfoot>`;
+    foot = `<tfoot>${table.totalRows
+      .map((row) => {
+        const label = labelSpan > 0 ? `<td class="q-total-label" colspan="${labelSpan}">${escapeHtml(row.label)}</td>` : "";
+        const value = `<td class="q-total-val q-num">${escapeHtml(row.value)}</td>`;
+        const trailing =
+          trailingSpan > 0
+            ? labelSpan > 0
+              ? `<td colspan="${trailingSpan}"></td>`
+              : `<td class="q-total-label" colspan="${trailingSpan}">${escapeHtml(row.label)}</td>`
+            : "";
+        return `<tr class="${row.grand ? "q-total" : "q-subtotal"}" data-total="${row.key}">${label}${value}${trailing}</tr>`;
+      })
+      .join("")}</tfoot>`;
   }
 
   return `<table class="q-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>${foot}</table>`;
@@ -180,7 +182,7 @@ function renderSignatureHtml(): string {
  */
 export function buildQuoteDocumentHtml(input: QuoteDocumentInput): string {
   const style = input.style ?? defaultStyle();
-  const headerHtml = renderHeaderHtml(input.headerConfig, input.header);
+  const headerHtml = renderHeaderHtml(input.headerConfig, { ...input.header, lineItems: input.header.lineItems ?? input.lineItems });
   const tableHtml = renderTableHtml(input.lineItems, input.columnConfig, input.header.currency);
   const sectionsHtml = renderSectionsHtml(input.sections);
   const signatureHtml = renderSignatureHtml();

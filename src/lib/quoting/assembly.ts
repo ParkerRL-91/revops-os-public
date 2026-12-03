@@ -37,7 +37,7 @@ import {
   type ResolvedSection,
   type SectionPayload,
 } from "./section-resolution";
-import { buildRenderedHeader, sumMoney, type HeaderContext } from "./render-doc";
+import { buildRenderedHeader, quoteTermTotals, type HeaderContext } from "./render-doc";
 import { normalizeStyle, type QuotingStyleValues } from "./style";
 import { defaultColumnConfig, defaultHeaderConfig, PROP_COLUMN_RE, propColumnName, type ColumnConfig, type HeaderConfig } from "./templates";
 import type { ExportContent } from "./pdf/export";
@@ -298,7 +298,8 @@ export async function assembleQuoteContent(
   }
 
   const hasOverride = Object.keys(overrides.toggles).length > 0 || overrides.edited.length > 0 || overrides.custom.length > 0;
-  const lineItemTotal = sumMoney(dealContext.lineItems.map((item) => item.amount));
+  // The approval amount is the total contract value, not the first period's amounts.
+  const lineItemTotal = quoteTermTotals(dealContext.lineItems).tcv;
   return { ok: true, value: { dealContext, sections, resolved, overrides, hasOverride, lineItemTotal } };
 }
 
@@ -420,6 +421,7 @@ export async function prepareQuoteContent(args: {
     validUntil,
     quoteDate,
     repName,
+    lineItems: dealContext.lineItems,
   };
   const hash = contentHash({
     sections: resolved.map((s) => ({ sectionId: s.sectionId, name: s.name, html: s.html })),

@@ -23,6 +23,9 @@ export interface LineItem {
   amount?: number | string;
   quantity?: number | string;
   recurringBillingPeriod?: string | null;
+  /** The line's term in months and billing start (YYYY-MM-DD), when the context carries them. */
+  termMonths?: number | null;
+  startDate?: string | null;
 }
 
 export interface RuleContext {

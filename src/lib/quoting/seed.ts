@@ -18,10 +18,10 @@ import {
 import seedSections from "./defaults/seed-sections.json";
 import seedVariables from "./defaults/seed-variables.json";
 
-const COLUMN_KEYS = ["name", "sku", "quantity", "unitPrice", "recurringBillingPeriod", "annualPrice", "lineTotal"];
-const ENABLED_COLUMNS = new Set(["name", "sku", "quantity", "annualPrice"]);
-const HEADER_KEYS = ["validUntil", "quoteDate", "currency", "preparedFor", "repName"];
-const ENABLED_HEADERS = new Set(["quoteDate", "validUntil", "currency", "preparedFor"]);
+const COLUMN_KEYS = ["name", "sku", "quantity", "term", "unitPrice", "recurringBillingPeriod", "annualPrice", "lineTotal", "termTotal"];
+const ENABLED_COLUMNS = new Set(["name", "sku", "quantity", "term", "annualPrice", "termTotal"]);
+const HEADER_KEYS = ["validUntil", "quoteDate", "contractTerm", "currency", "preparedFor", "repName"];
+const ENABLED_HEADERS = new Set(["quoteDate", "contractTerm", "validUntil", "currency", "preparedFor"]);
 
 export const DEFAULT_TEMPLATE = {
   name: "Standard SaaS quote",
@@ -31,6 +31,7 @@ export const DEFAULT_TEMPLATE = {
     columns: COLUMN_KEYS.map((key) => ({ key, enabled: ENABLED_COLUMNS.has(key) })),
     showTotalRow: true,
     totalLabel: "Total",
+    totalsDisplay: "contract",
   },
   headerConfig: HEADER_KEYS.map((key) => ({ key, enabled: ENABLED_HEADERS.has(key) })),
   styleConfig: { preset: "signal", accent: "#2563eb", font: "sans", showLogo: true, compact: false },
@@ -55,6 +56,10 @@ export const DEFAULT_TEMPLATE = {
  * these was never edited by an admin, so re-running the seed moves it to the current seed body.
  */
 const SUPERSEDED_SECTION_BODIES: Record<string, string[]> = {
+  // The invoicing frequency follows the quote's lines ({{billing_frequency}}).
+  "payment-invoicing": [
+    "<p>Subscription fees are invoiced annually in advance in {{currency}}; one-time fees are invoiced on the order date unless stated otherwise. Invoices are payable within {{payment_terms_days}} days of the invoice date. Overdue amounts may accrue interest at the lesser of 1.5% per month or the maximum rate permitted by law. Billing questions: {{billing_email}}.</p>",
+  ],
   "contract-term": [
     "<p>This agreement is effective from {{term_start}} to {{term_end}} ({{term_months}} months). Unless either party gives written notice of non-renewal at least {{renewal_notice_days}} days before the end of the then-current term, the subscription renews for successive twelve-month terms at then-current pricing.</p>",
   ],

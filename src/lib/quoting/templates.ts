@@ -41,10 +41,12 @@ export const COLUMN_KEYS = [
   "name",
   "sku",
   "quantity",
+  "term",
   "unitPrice",
   "recurringBillingPeriod",
   "annualPrice",
   "lineTotal",
+  "termTotal",
 ] as const;
 export type ColumnKey = (typeof COLUMN_KEYS)[number];
 
@@ -53,9 +55,22 @@ export const COLUMN_DEFAULT_LABELS: Record<ColumnKey, string> = {
   sku: "SKU",
   quantity: "Quantity",
   unitPrice: "Unit price",
-  recurringBillingPeriod: "Billing period",
-  annualPrice: "Annual price",
+  term: "Term",
+  // The key predates contract terms: it holds the billing FREQUENCY (annually, monthly, ...).
+  recurringBillingPeriod: "Billing frequency",
+  // The per-period amount; the renderer labels it "Price per year" / "Price per month" when every
+  // recurring line shares one frequency. It was mislabeled "Annual price" before.
+  annualPrice: "Price per period",
   lineTotal: "Line total",
+  termTotal: "Term total",
+};
+
+/** How the quote states its totals: contract totals (ACV, TCV, one-time) or one row per contract year. */
+export const TOTALS_DISPLAYS = ["contract", "yearly"] as const;
+export type TotalsDisplay = (typeof TOTALS_DISPLAYS)[number];
+export const TOTALS_DISPLAY_LABELS: Record<TotalsDisplay, string> = {
+  contract: "Contract totals",
+  yearly: "Year-by-year schedule",
 };
 
 // ── Custom pricing columns ─────────────────────────────────────────
@@ -96,6 +111,8 @@ export interface ColumnConfig {
   columns: ColumnField[];
   showTotalRow: boolean;
   totalLabel?: string;
+  /** Absent on templates saved before contract terms: contract totals. */
+  totalsDisplay?: TotalsDisplay;
 }
 
 // ── Header config ────────────────────────────────────────────────────────────
@@ -106,6 +123,7 @@ export interface ColumnConfig {
 export const HEADER_KEYS = [
   "validUntil",
   "quoteDate",
+  "contractTerm",
   "currency",
   "preparedFor",
   "repName",
@@ -115,6 +133,7 @@ export type HeaderKey = (typeof HEADER_KEYS)[number];
 export const HEADER_DEFAULT_LABELS: Record<HeaderKey, string> = {
   validUntil: "Valid until",
   quoteDate: "Quote date",
+  contractTerm: "Contract term",
   currency: "Currency",
   preparedFor: "Prepared for",
   repName: "Prepared by",
@@ -142,17 +161,45 @@ export const LABEL_MAX = 60;
 // template in the editor.
 
 export function defaultColumnConfig(): ColumnConfig {
-  const enabled = new Set<ColumnKey>(["name", "sku", "quantity", "annualPrice"]);
+  const enabled = new Set<ColumnKey>(["name", "sku", "quantity", "term", "annualPrice", "termTotal"]);
   return {
     columns: COLUMN_KEYS.map((key) => ({ key, enabled: enabled.has(key) })),
     showTotalRow: true,
     totalLabel: "Total",
+    totalsDisplay: "contract",
   };
 }
 
 export function defaultHeaderConfig(): HeaderConfig {
-  const enabled = new Set(["quoteDate", "validUntil", "currency", "preparedFor"]);
+  const enabled = new Set(["quoteDate", "contractTerm", "validUntil", "currency", "preparedFor"]);
   return HEADER_KEYS.map((key) => ({ key, enabled: enabled.has(key) }));
+}
+
+/**
+ * Read-time defaults for configs saved before contract terms (additive, pure, idempotent, never
+ * drops a key). A stored column list without `term` gets it enabled right after Quantity (the owner
+ * wants the term shown by default, and no admin ever chose to hide a column that did not exist);
+ * without `termTotal` gets it appended disabled, so the saved layout keeps its money columns; a
+ * missing `totalsDisplay` means contract totals. Stored keys, order, labels and flags are kept.
+ */
+export function normalizeColumnConfig(config: ColumnConfig): ColumnConfig {
+  const columns = [...(config.columns ?? [])];
+  if (!columns.some((c) => c.key === "term")) {
+    const after = columns.findIndex((c) => c.key === "quantity");
+    columns.splice(after === -1 ? Math.min(1, columns.length) : after + 1, 0, { key: "term", enabled: true });
+  }
+  if (!columns.some((c) => c.key === "termTotal")) columns.push({ key: "termTotal", enabled: false });
+  const totalsDisplay: TotalsDisplay = config.totalsDisplay === "yearly" ? "yearly" : "contract";
+  return { ...config, columns, totalsDisplay };
+}
+
+/** Read-time default for headers saved before contract terms: Contract term, enabled, after Quote date. */
+export function normalizeHeaderConfig(config: HeaderConfig): HeaderConfig {
+  if (!Array.isArray(config) || config.some((f) => f.key === "contractTerm")) return config;
+  const fields = [...config];
+  const after = fields.findIndex((f) => f.key === "quoteDate");
+  fields.splice(after === -1 ? fields.length : after + 1, 0, { key: "contractTerm", enabled: true });
+  return fields;
 }
 
 // ── Validation ───────────────────────────────────────────────────────────────
@@ -253,9 +300,17 @@ export function validateColumnConfig(raw: unknown): {
 
   const showTotalRow = Boolean(input.showTotalRow);
   const totalLabel = normalizeLabel(input.totalLabel, errors, "columnConfig.totalLabel");
+  let totalsDisplay: TotalsDisplay | undefined;
+  if (input.totalsDisplay !== undefined && input.totalsDisplay !== null) {
+    if (typeof input.totalsDisplay === "string" && (TOTALS_DISPLAYS as readonly string[]).includes(input.totalsDisplay)) {
+      totalsDisplay = input.totalsDisplay as TotalsDisplay;
+    } else {
+      pushError(errors, "columnConfig.totalsDisplay", `Totals display must be one of: ${TOTALS_DISPLAYS.join(", ")}.`);
+    }
+  }
 
   if (Object.keys(errors).length) return { errors };
-  return { value: { columns, showTotalRow, totalLabel }, errors };
+  return { value: { columns, showTotalRow, totalLabel, ...(totalsDisplay ? { totalsDisplay } : {}) }, errors };
 }
 
 export function validateHeaderConfig(raw: unknown): {

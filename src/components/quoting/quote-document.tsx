@@ -41,7 +41,7 @@ export function QuoteDocument({ columnConfig, headerConfig, lineItems, header }:
   // Config is validated server-side (lib/quoting/templates.ts); the client mirror
   // types widen the key to string, so narrow back for the shared renderer.
   const table = buildRenderedTable(lineItems, columnConfig as unknown as ColumnConfig, header.currency);
-  const headerFields = buildRenderedHeader(headerConfig as unknown as HeaderConfig, header);
+  const headerFields = buildRenderedHeader(headerConfig as unknown as HeaderConfig, { ...header, lineItems: header.lineItems ?? lineItems });
   // The value goes under the money column, wherever the template put it —
   // shared with the PDF so the two cannot drift.
   const { labelSpan, trailingSpan } = totalRowLayout(table.columns);
@@ -82,7 +82,7 @@ export function QuoteDocument({ columnConfig, headerConfig, lineItems, header }:
                     </td>
                   );
                 }
-                const isTerm = table.columns[i]?.key === 'recurringBillingPeriod';
+                const isTerm = table.columns[i]?.key === 'recurringBillingPeriod' || table.columns[i]?.key === 'term';
                 return (
                   <td key={cell.key} className={`q-cell${cell.numeric ? ' q-num' : isTerm ? ' q-term' : ''}`}>
                     {cell.value}
@@ -94,22 +94,29 @@ export function QuoteDocument({ columnConfig, headerConfig, lineItems, header }:
         </tbody>
         {table.showTotalRow && table.columns.length > 0 && (
           <tfoot>
-            <tr className="q-total" data-testid="quote-document-total">
-              {labelSpan > 0 && (
-                <td className="q-total-label" colSpan={labelSpan}>
-                  {table.totalLabel}
-                </td>
-              )}
-              <td className="q-total-val q-num">{table.totalFormatted}</td>
-              {trailingSpan > 0 &&
-                (labelSpan > 0 ? (
-                  <td colSpan={trailingSpan} />
-                ) : (
-                  <td className="q-total-label" colSpan={trailingSpan}>
-                    {table.totalLabel}
+            {/* Sub-rows (recurring, one-time, ACV, or one per contract year), then the TCV. */}
+            {table.totalRows.map((row) => (
+              <tr
+                key={row.key}
+                className={row.grand ? 'q-total' : 'q-subtotal'}
+                data-testid={row.grand ? 'quote-document-total' : `quote-document-total-${row.key}`}
+              >
+                {labelSpan > 0 && (
+                  <td className="q-total-label" colSpan={labelSpan}>
+                    {row.label}
                   </td>
-                ))}
-            </tr>
+                )}
+                <td className="q-total-val q-num">{row.value}</td>
+                {trailingSpan > 0 &&
+                  (labelSpan > 0 ? (
+                    <td colSpan={trailingSpan} />
+                  ) : (
+                    <td className="q-total-label" colSpan={trailingSpan}>
+                      {row.label}
+                    </td>
+                  ))}
+              </tr>
+            ))}
           </tfoot>
         )}
       </table>

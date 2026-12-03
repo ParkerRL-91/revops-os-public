@@ -23,6 +23,8 @@ const ITEM: QuotingLineItem = {
   quantity: 2,
   price: 100,
   recurringBillingPeriod: "annually",
+  termMonths: 12,
+  startDate: "2027-01-01",
   props: { term_months: "12" },
 };
 
@@ -33,6 +35,7 @@ const HEADER: HeaderContext = {
   validUntil: "2026-12-31",
   quoteDate: "2026-11-08",
   repName: "Pat Rep",
+  lineItems: [ITEM],
 };
 
 const LINE_ITEM_MUTATIONS: Array<[string, (item: QuotingLineItem) => QuotingLineItem]> = [
@@ -43,6 +46,10 @@ const LINE_ITEM_MUTATIONS: Array<[string, (item: QuotingLineItem) => QuotingLine
   ["price", (i) => ({ ...i, price: (i.price ?? 0) + 5 })],
   ["recurringBillingPeriod", (i) => ({ ...i, recurringBillingPeriod: "monthly" })],
   ["props", (i) => ({ ...i, props: { term_months: "24" } })],
+  // The term the Term and Term total columns render.
+  ["termMonths", (i) => ({ ...i, termMonths: 36 })],
+  ["startDate", (i) => ({ ...i, startDate: "2027-02-01" })],
+  ["termYear", (i) => ({ ...i, termYear: { index: 1, count: 3 } })],
 ];
 
 const HEADER_MUTATIONS: Array<[string, (h: HeaderContext) => HeaderContext]> = [
@@ -52,6 +59,8 @@ const HEADER_MUTATIONS: Array<[string, (h: HeaderContext) => HeaderContext]> = [
   ["company", (h) => ({ ...h, company: { name: "Globex", domain: "globex.example" } })],
   ["repName", (h) => ({ ...h, repName: "Sam Rep" })],
   ["deal", (h) => ({ ...h, deal: { po_number: "PO-2" } })],
+  // The Contract term field is derived from the lines.
+  ["lineItems", (h) => ({ ...h, lineItems: [{ ...ITEM, termMonths: 36 }] })],
 ];
 
 function hashOf(columnConfig: ColumnConfig, headerConfig: HeaderConfig, header: HeaderContext, item: QuotingLineItem): string {
@@ -106,7 +115,8 @@ describe("content hash covers the PDF's rendered field set", () => {
 
   const headerKeys = [...HEADER_KEYS, "deal.po_number", "company.domain"];
   it.each(headerKeys)("header %s: every change to its rendered value changes the hash unless named as excluded", (key) => {
-    const config: HeaderConfig = [{ key, enabled: true }] as HeaderConfig;
+    // Contract term pinned off unless it is the key under test, so the read-time default does not add it.
+    const config: HeaderConfig = [{ key, enabled: true }, ...(key === "contractTerm" ? [] : [{ key: "contractTerm", enabled: false }])] as HeaderConfig;
     const columnConfig = columnsOf({ key: "name", enabled: true } as ColumnField);
     let rendersFromSomething = false;
     for (const [source, mutate] of HEADER_MUTATIONS) {

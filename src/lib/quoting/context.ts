@@ -14,6 +14,7 @@ import { crmAssociations, crmObjects } from "@/lib/db/schema";
 import { canViewDeal, type AccessContext } from "./access";
 import type { QuotingLineItem } from "./types";
 import { COMPANY_PROPERTIES, DEAL_PROPERTIES, LINE_ITEM_PROPERTIES } from "./context-properties";
+import { groupYearLines, resolveTermMonths, toDay } from "./term";
 
 export { COMPANY_PROPERTIES, DEAL_PROPERTIES, LINE_ITEM_PROPERTIES };
 
@@ -126,6 +127,17 @@ export function assembleDealContext(input: {
   // HubSpot's order; rawLineItems stays index-aligned with lineItems.
   const startOf = (p: Props) => (p.hs_recurring_billing_start_date ? String(p.hs_recurring_billing_start_date) : "￿");
   const ordered = [...input.lineItems].sort((a, b) => startOf(a.properties).localeCompare(startOf(b.properties)));
+  // Year lines ("<product> – Year k", a year apart) are one term line of 12-month years,
+  // whatever period HubSpot holds on each (the old helper copied the product's P36M onto every year).
+  const years = groupYearLines(
+    ordered.map(({ id, properties: p }) => ({
+      id,
+      productId: p.hs_product_id != null ? String(p.hs_product_id) : "",
+      name: p.name ?? "",
+      startDate: p.hs_recurring_billing_start_date ?? null,
+      frequency: p.recurringbillingfrequency,
+    }))
+  );
   const lineItems: QuotingLineItem[] = ordered.map(({ id, properties: props }) => ({
     id,
     sku: props.hs_sku ?? "",
@@ -135,6 +147,11 @@ export function assembleDealContext(input: {
     quantity: Number(props.quantity) || 0,
     price: Number(props.price) || 0,
     recurringBillingPeriod: props.recurringbillingfrequency || null,
+    termMonths: years.has(id)
+      ? 12
+      : resolveTermMonths({ frequency: props.recurringbillingfrequency, billingPeriod: props.hs_recurring_billing_period, termInMonths: props.hs_term_in_months }),
+    startDate: toDay(props.hs_recurring_billing_start_date),
+    termYear: years.has(id) ? { index: years.get(id)!.index, count: years.get(id)!.count } : null,
     ...(extra.length > 0 ? { props: Object.fromEntries(extra.map((name) => [name, props[name] ?? null])) } : {}),
   }));
   return {

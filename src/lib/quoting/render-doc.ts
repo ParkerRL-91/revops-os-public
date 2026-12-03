@@ -25,12 +25,42 @@ import {
   COLUMN_DEFAULT_LABELS,
   HEADER_DEFAULT_LABELS,
   PROP_COLUMN_RE,
+  normalizeColumnConfig,
+  normalizeHeaderConfig,
   propColumnName,
   type ColumnConfig,
   type ColumnField,
   type ColumnKey,
   type HeaderConfig,
+  type TotalsDisplay,
 } from "./templates";
+import {
+  addMonths,
+  contractTerm,
+  defaultTermMonths,
+  formatContractTerm,
+  formatDay,
+  formatMonthYear,
+  formatTermMonths,
+  frequencyLabel,
+  frequencyPer,
+  lineTerm,
+  normalizeFrequency,
+  termTotals,
+  yearSchedule,
+  type TermLineInput,
+  type TermTotals,
+} from "./term";
+
+/** The term-math view of a quote line: HubSpot's amount, frequency, term and start. */
+export function termInputOf(item: Pick<QuotingLineItem, "amount" | "recurringBillingPeriod" | "termMonths" | "startDate">): TermLineInput {
+  return { amount: Number(item.amount) || 0, frequency: item.recurringBillingPeriod, termMonths: item.termMonths ?? null, startDate: item.startDate ?? null };
+}
+
+/** ACV, TCV, ARR and one-time fees of the quote's lines (term.ts). */
+export function quoteTermTotals(lineItems: Array<Pick<QuotingLineItem, "amount" | "recurringBillingPeriod" | "termMonths" | "startDate">>): TermTotals {
+  return termTotals(lineItems.map(termInputOf));
+}
 
 /** Currency formatting shared by the deal header and the products table. */
 export function formatAmount(amount: number, currencyCode: string): string {
@@ -68,7 +98,28 @@ export function currencyMismatchNote(pin: CurrencyMismatchPin): string {
   return `Pinned price ${formatAmount(pin.unitPrice, pin.currency)} is in a different currency than this quote and is not applied. The amount shown is the current deal price.`;
 }
 
-const MONEY_COLUMNS: ReadonlySet<ColumnKey> = new Set(["unitPrice", "annualPrice", "lineTotal"]);
+const MONEY_COLUMNS: ReadonlySet<ColumnKey> = new Set(["unitPrice", "annualPrice", "lineTotal", "termTotal"]);
+
+/** "36 months", "Year 2 of 3 · Apr 2028 – Apr 2029", or "One-time". */
+export function termCell(item: QuotingLineItem): string {
+  const frequency = normalizeFrequency(item.recurringBillingPeriod);
+  if (!frequency) return "One-time";
+  if (item.termYear && item.termYear.count > 1) {
+    const label = `Year ${item.termYear.index + 1} of ${item.termYear.count}`;
+    return item.startDate ? `${label} · ${formatMonthYear(item.startDate)} – ${formatMonthYear(addMonths(item.startDate, 12))}` : label;
+  }
+  return formatTermMonths(item.termMonths ?? defaultTermMonths(frequency));
+}
+
+/**
+ * The per-period amount's column label when the admin set none: "Price per year" when every
+ * recurring line is annual, "Price per month" when every one is monthly, else "Price per period"
+ * (and then each recurring cell carries its own "/ month" suffix).
+ */
+function perPeriodUnit(lineItems: QuotingLineItem[]): string | null {
+  const pers = new Set(lineItems.map((item) => frequencyPer(item.recurringBillingPeriod)).filter((p): p is string => p !== null));
+  return pers.size === 1 ? [...pers][0] : null;
+}
 
 function unitPrice(item: QuotingLineItem): number {
   return item.quantity ? item.amount / item.quantity : item.amount;
@@ -108,7 +159,7 @@ function toIsoDate(raw: string): string {
 }
 
 /** Derives one cell value for a line item and column, formatted for display. */
-export function deriveCell(item: QuotingLineItem, column: ColumnField, currency: string): string {
+export function deriveCell(item: QuotingLineItem, column: ColumnField, currency: string, options: { perPeriodSuffix?: boolean } = {}): string {
   if (PROP_COLUMN_RE.test(column.key)) return derivePropCell(item, column, currency);
   switch (column.key as ColumnKey) {
     case "name":
@@ -117,13 +168,21 @@ export function deriveCell(item: QuotingLineItem, column: ColumnField, currency:
       return item.sku;
     case "quantity":
       return String(item.quantity);
+    case "term":
+      return termCell(item);
     case "recurringBillingPeriod":
-      return item.recurringBillingPeriod ?? "One-time";
+      return frequencyLabel(item.recurringBillingPeriod);
     case "unitPrice":
       return formatAmount(unitPrice(item), currency);
-    case "annualPrice":
+    case "annualPrice": {
+      // The per-period amount (HubSpot's `amount`), never an annual figure for a monthly line.
+      const per = frequencyPer(item.recurringBillingPeriod);
+      return options.perPeriodSuffix && per ? `${formatAmount(item.amount, currency)} / ${per}` : formatAmount(item.amount, currency);
+    }
     case "lineTotal":
       return formatAmount(item.amount, currency);
+    case "termTotal":
+      return formatAmount(lineTerm(termInputOf(item)).termCents / 100, currency);
   }
   return "";
 }
@@ -144,13 +203,51 @@ export interface RenderedRow {
   cells: Array<{ key: string; value: string; numeric: boolean }>;
 }
 
+export interface RenderedTotalRow {
+  key: string;
+  label: string;
+  value: string;
+  /** The row that states the total contract value (bold in both renderers). */
+  grand: boolean;
+}
+
 export interface RenderedTable {
   columns: RenderedColumn[];
   rows: RenderedRow[];
   showTotalRow: boolean;
   totalLabel: string;
-  /** Sum of line-item `amount`, formatted — placed under the money columns. */
+  /** The total contract value, formatted (it was the sum of line amounts). */
   totalFormatted: string;
+  /**
+   * The rows of the totals block, in order, each placed under the money column. A quote
+   * whose every line is one billing period gets one row, `totalLabel` = TCV, exactly as before.
+   */
+  totalRows: RenderedTotalRow[];
+  totalsDisplay: TotalsDisplay;
+  totals: TermTotals;
+}
+
+/** The totals block: contract totals or a year-by-year schedule, always ending in the TCV. */
+export function buildTotalRows(lineItems: QuotingLineItem[], totalLabel: string, display: TotalsDisplay, currency: string): RenderedTotalRow[] {
+  const inputs = lineItems.map(termInputOf);
+  const totals = termTotals(inputs);
+  const money = (n: number) => formatAmount(n, currency);
+  if (!totals.multiPeriod) return [{ key: "total", label: totalLabel, value: money(totals.tcv), grand: true }];
+  const tcvLabel = totalLabel === "Total" ? "Total contract value (TCV)" : totalLabel;
+  const rows: RenderedTotalRow[] = [];
+  if (display === "yearly") {
+    for (const year of yearSchedule(inputs)) {
+      const span = year.start && year.end ? ` · ${formatDay(year.start)} – ${formatDay(year.end)}` : "";
+      const oneTime = year.oneTime !== 0 ? " (includes one-time fees)" : "";
+      rows.push({ key: `year-${year.year}`, label: `Year ${year.year}${span}${oneTime}`, value: money(year.total), grand: false });
+    }
+  } else {
+    if (totals.recurringAnnual !== 0) rows.push({ key: "recurring", label: "Recurring per year", value: money(totals.recurringAnnual), grand: false });
+    if (totals.oneTime !== 0) rows.push({ key: "oneTime", label: "One-time fees", value: money(totals.oneTime), grand: false });
+    rows.push({ key: "acv", label: "Annual contract value (ACV)", value: money(totals.acv), grand: false });
+  }
+  rows.push({ key: "tcv", label: tcvLabel, value: money(totals.tcv), grand: true });
+  return rows;
 }
 
 /**
@@ -183,9 +280,11 @@ export function totalRowLayout(columns: Pick<RenderedColumn, "total">[]): TotalR
 /** Builds the products table from a template's column config and the line items. */
 export function buildRenderedTable(
   lineItems: QuotingLineItem[],
-  columnConfig: ColumnConfig,
+  storedColumnConfig: ColumnConfig,
   currency: string,
 ): RenderedTable {
+  const columnConfig = normalizeColumnConfig(storedColumnConfig);
+  const unit = perPeriodUnit(lineItems);
   const columns: RenderedColumn[] = columnConfig.columns
     .filter((column) => column.enabled)
     .map((column) => {
@@ -198,7 +297,9 @@ export function buildRenderedTable(
           column.label?.trim() ||
           (propName
             ? propName.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())
-            : COLUMN_DEFAULT_LABELS[column.key as ColumnKey]),
+            : column.key === "annualPrice" && unit
+              ? `Price per ${unit}`
+              : COLUMN_DEFAULT_LABELS[column.key as ColumnKey]),
         numeric: isMoney || propNumeric,
         total: isMoney,
       };
@@ -210,19 +311,24 @@ export function buildRenderedTable(
     ...(item.currencyMismatchPin ? { note: currencyMismatchNote(item.currencyMismatchPin) } : {}),
     cells: columns.map((column) => ({
       key: column.key,
-      value: deriveCell(item, columnByKey.get(column.key)!, currency),
+      value: deriveCell(item, columnByKey.get(column.key)!, currency, { perPeriodSuffix: unit === null }),
       numeric: column.numeric,
     })),
   }));
 
-  const total = sumMoney(lineItems.map((item) => item.amount));
+  const totals = quoteTermTotals(lineItems);
+  const totalLabel = columnConfig.totalLabel?.trim() || "Total";
+  const totalsDisplay = columnConfig.totalsDisplay ?? "contract";
 
   return {
     columns,
     rows,
     showTotalRow: columnConfig.showTotalRow,
-    totalLabel: columnConfig.totalLabel?.trim() || "Total",
-    totalFormatted: formatAmount(total, currency),
+    totalLabel,
+    totalFormatted: formatAmount(totals.tcv, currency),
+    totalRows: buildTotalRows(lineItems, totalLabel, totalsDisplay, currency),
+    totalsDisplay,
+    totals,
   };
 }
 
@@ -236,6 +342,8 @@ export interface HeaderContext {
   /** Quote date (YYYY-MM-DD). */
   quoteDate: string;
   repName?: string;
+  /** The quote's lines, for the Contract term field. Absent: the field resolves to nothing. */
+  lineItems?: Array<Pick<QuotingLineItem, "amount" | "recurringBillingPeriod" | "termMonths" | "startDate">>;
 }
 
 const CRM_PATH_RE = /^(deal|company|contact)\.([a-z0-9_]+)$/;
@@ -253,6 +361,10 @@ export function resolveHeaderValue(key: string, ctx: HeaderContext): string | nu
       return ctx.company.name || null;
     case "repName":
       return ctx.repName || null;
+    case "contractTerm": {
+      const term = ctx.lineItems ? contractTerm(ctx.lineItems.map(termInputOf)) : null;
+      return term ? formatContractTerm(term) : null;
+    }
   }
   const match = CRM_PATH_RE.exec(key);
   if (match) {
@@ -286,7 +398,7 @@ export function buildRenderedHeader(
   ctx: HeaderContext,
 ): RenderedHeaderField[] {
   const fields: RenderedHeaderField[] = [];
-  for (const field of headerConfig) {
+  for (const field of normalizeHeaderConfig(headerConfig)) {
     if (!field.enabled) continue;
     const value = resolveHeaderValue(field.key, ctx);
     if (value === null) continue;

@@ -65,7 +65,7 @@
       "default_on": true,
       "active": true,
       "rule_json": null,
-      "body": "<p>Subscription fees are invoiced annually in advance in {{currency}}; one-time fees are invoiced on the order date unless stated otherwise. Invoices are payable within {{payment_terms_days}} days of the invoice date. Overdue amounts may accrue interest at the lesser of 1.5% per month or the maximum rate permitted by law. Billing questions: {{billing_email}}.</p>",
+      "body": "<p>Subscription fees are invoiced {{billing_frequency}} in advance in {{currency}}; one-time fees are invoiced on the order date unless stated otherwise. Invoices are payable within {{payment_terms_days}} days of the invoice date. Overdue amounts may accrue interest at the lesser of 1.5% per month or the maximum rate permitted by law. Billing questions: {{billing_email}}.</p>",
       "notes": "Always on. Flag for legal review."
     },
     {

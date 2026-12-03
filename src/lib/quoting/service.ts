@@ -226,11 +226,17 @@ export async function saveQuote(params: {
 }): Promise<QuoteLookup & { quote?: QuoteSummary }> {
   const found = await locateQuote(params.orgId, params.quoteId, params.access, "edit");
   if (found.status !== "ok") return found;
-  // Staged lines are edited on the Line items step; a builder save without them keeps them.
-  const saved = found.row.payload as { lines?: unknown } | null;
+  // Staged lines are edited on the Line items step, and the push records HubSpot's term check
+  //; a builder save without them keeps them.
+  const saved = found.row.payload as { lines?: unknown; termCheck?: unknown } | null;
   const incoming = params.payload as Record<string, unknown> | null;
-  const payload =
-    incoming && typeof incoming === "object" && !("lines" in incoming) && saved?.lines !== undefined ? { ...incoming, lines: saved.lines } : params.payload;
+  let payload = params.payload;
+  if (incoming && typeof incoming === "object" && !Array.isArray(incoming)) {
+    const kept: Record<string, unknown> = {};
+    if (!("lines" in incoming) && saved?.lines !== undefined) kept.lines = saved.lines;
+    if (!("termCheck" in incoming) && saved?.termCheck !== undefined) kept.termCheck = saved.termCheck;
+    if (Object.keys(kept).length > 0) payload = { ...incoming, ...kept };
+  }
   await db
     .update(quotingQuotes)
     .set({

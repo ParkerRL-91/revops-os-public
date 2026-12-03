@@ -128,6 +128,28 @@ export interface FakeLine {
   productId?: string;
   startDate?: string | null;
   currency?: string;
+  /** `hs_recurring_billing_period` (e.g. P36M). */
+  billingPeriod?: string | null;
+  /** Forces the line's hs_tcv, to simulate HubSpot disagreeing with the quote. */
+  hsTcvOverride?: number;
+}
+
+// Periods per year by HubSpot frequency, written out independently of term.ts.
+const FAKE_PPY: Record<string, number> = { weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, per_six_months: 2, annually: 1, per_two_years: 0.5, per_three_years: 1 / 3 };
+
+/**
+ * HubSpot's calculated line figures for a fake line: hs_tcv = amount x periods in the term,
+ * hs_acv = amount x periods per year for a term of a year or more (else hs_tcv), hs_arr = amount x
+ * periods per year; a one-time line counts its amount once. Term from P{n}M, else 12 months.
+ */
+export function hubspotTermFiguresOf(l: FakeLine): { hs_tcv: number; hs_acv: number; hs_arr: number } {
+  const amount = hubspotAmountOf(l);
+  const ppy = l.period ? FAKE_PPY[l.period] : undefined;
+  if (!ppy) return { hs_tcv: l.hsTcvOverride ?? amount, hs_acv: amount, hs_arr: 0 };
+  const months = Number(/^P(\d+)M$/.exec(l.billingPeriod ?? "")?.[1] ?? 12);
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const tcv = r((amount * months * ppy) / 12);
+  return { hs_tcv: l.hsTcvOverride ?? tcv, hs_acv: months >= 12 ? r(amount * ppy) : tcv, hs_arr: r(amount * ppy) };
 }
 
 /** HubSpot's amount for a fake line, written out independently of the code under test. */
@@ -144,6 +166,8 @@ export interface FakeDeal {
   currency: string;
   lines: FakeLine[];
   props?: Record<string, string>;
+  /** The deal carries HubSpot's derived amount and hs_tcv / hs_acv (sums of its lines). */
+  deriveTotals?: boolean;
 }
 
 export function lines(prefix: string, specs: Array<[string, number, number, number?]>): FakeLine[] {

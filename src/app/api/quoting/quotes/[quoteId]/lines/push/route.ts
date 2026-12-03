@@ -74,9 +74,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ quo
         pricingRunId: { after: outcome.runId },
         createdLines: { after: outcome.created.map((c) => ({ name: c.name, listPrice: c.listPrice, uplift: c.uplift })) },
         mismatches: { after: outcome.mismatches.length },
+        shapeChanges: { after: outcome.shapeChanges },
+        termCheck: { after: outcome.termCheck?.status ?? null },
       },
       request,
     });
+    // HubSpot's own TCV / ACV disagree with the quote's. Recorded, never blocking.
+    if (outcome.termCheck?.status === "mismatch") {
+      await logAuditEvent({
+        orgId: tenant.orgId,
+        userId: caller.userId,
+        action: "quoting.lines.term_mismatch",
+        entityType: "quoting_deal",
+        entityId: outcome.dealId,
+        changes: {
+          quoteId: { after: quoteId },
+          quoteTcv: { after: outcome.termCheck.quote.tcv },
+          hubspotTcv: { after: outcome.termCheck.hubspot.tcv },
+          quoteAcv: { after: outcome.termCheck.quote.acv },
+          hubspotAcv: { after: outcome.termCheck.hubspot.acv },
+          source: { after: outcome.termCheck.hubspot.source },
+          lines: { after: outcome.termCheck.lines },
+        },
+        request,
+      });
+    }
     if (outcome.status === "verify_failed") {
       return NextResponse.json(
         { ...outcome, error: "HubSpot did not take every change. The lines listed below differ from what was pushed.", code: "push_not_verified" },

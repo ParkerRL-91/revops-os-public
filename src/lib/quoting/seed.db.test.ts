@@ -127,5 +127,18 @@ describe.skipIf(!hasTestDb)("Quoting per-org seed", () => {
     expect(await body(orgA)).toContain("{{#if term_months}}");
     expect(await body(orgB)).toBe("<p>Our own term text.</p>");
   });
-});
 
+  it("moves an untouched payment-invoicing body to {{billing_frequency}} and leaves an edited one alone", async () => {
+    const old =
+      "<p>Subscription fees are invoiced annually in advance in {{currency}}; one-time fees are invoiced on the order date unless stated otherwise. Invoices are payable within {{payment_terms_days}} days of the invoice date. Overdue amounts may accrue interest at the lesser of 1.5% per month or the maximum rate permitted by law. Billing questions: {{billing_email}}.</p>";
+    const { seedQuotingForOrg } = await import("@/lib/quoting/seed");
+    const body = async (orgId: string) =>
+      (await t.sql<{ body: string }[]>`SELECT body FROM quoting_sections WHERE org_id = ${orgId} AND section_key = 'payment-invoicing'`)[0].body;
+    await t.sql`UPDATE quoting_sections SET body = ${old} WHERE org_id = ${orgA} AND section_key = 'payment-invoicing'`;
+    await t.sql`UPDATE quoting_sections SET body = '<p>Invoiced quarterly.</p>' WHERE org_id = ${orgB} AND section_key = 'payment-invoicing'`;
+    await seedQuotingForOrg(orgA);
+    await seedQuotingForOrg(orgB);
+    expect(await body(orgA)).toContain("invoiced {{billing_frequency}} in advance");
+    expect(await body(orgB)).toBe("<p>Invoiced quarterly.</p>");
+  });
+});

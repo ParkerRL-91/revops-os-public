@@ -94,7 +94,8 @@ describe("stagedFromLive", () => {
       ["hs_102", "102", 10, "2035-01-01"],
       ["hs_101", "101", 1, null],
     ]);
-    expect(staged[0].baseline).toEqual({ quantity: 10, price: 100, startDate: "2035-01-01" });
+    // The baseline also records the term and discount HubSpot held when the line was staged.
+    expect(staged[0].baseline).toEqual({ quantity: 10, price: 100, startDate: "2035-01-01", termMonths: 12, discountPercent: 10 });
   });
 });
 

@@ -14,9 +14,12 @@ The revenue module covers line-item revenue recognition schedules, ARR and MRR, 
 
 The quoting module builds quotes on HubSpot deals. Products come from the HubSpot product library, and admins can also create products from the price book page in quoting settings; the app writes each new product to the HubSpot product library so quotes and line items stay linked to it. Admins define their own price books, pricing rules, approval thresholds and document templates. No products or price books are seeded. Turning quoting on adds a neutral starter set of contract-term sections and a default quote template, which you can edit or delete.
 
+Quotes follow each line's contract term. A recurring line runs for its billing period in HubSpot (for example 36 months), and the quote totals it the way HubSpot does: total contract value (TCV) counts every line for its whole term, annual contract value (ACV) counts one year of each recurring line plus one-time fees, and one-time fees are never counted as recurring revenue. A rep can edit a multi-year line year by year, for example to ramp seats, and merge the years back when they are the same. When the quote is pushed to HubSpot, years that are the same are written as one line with the whole term, and years that differ are written as one 12-month line per year. After each push the app compares HubSpot's own TCV and ACV with the quote's and shows any difference without blocking the push. Templates can show contract totals or a year-by-year schedule.
+
 The prospecting module tracks target accounts and buyer roles against an ideal customer profile you define, with optional third-party enrichment providers that you connect with your own API keys.
 
 The reporting layer includes a dataset ("recipe") builder, a drag-and-drop dashboard builder, scheduled email and Slack delivery, data quality checks, alerts, attribution and team quota attainment.
+
 
 ## Tech stack
 

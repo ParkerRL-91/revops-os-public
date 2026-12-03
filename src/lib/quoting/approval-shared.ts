@@ -38,6 +38,10 @@ export interface CanonicalLineItem {
   recurringBillingPeriod?: string | null;
   /** The unapplied cross-currency pin; the quote shows it as a note, so it is part of what is approved. */
   currencyMismatchPin?: { unitPrice: number; currency: string } | null;
+  /** The term and start the quote renders and totals (TCV) from, so a term change re-requires approval. */
+  termMonths?: number | null;
+  startDate?: string | null;
+  termYear?: { index: number; count: number } | null;
 }
 
 export interface CanonicalPayloadInput {
@@ -85,6 +89,8 @@ export function canonicalPayloadString(input: CanonicalPayloadInput): string {
       price: Number(li.price ?? 0).toFixed(2),
       recurringBillingPeriod: li.recurringBillingPeriod ?? null,
       note: li.currencyMismatchPin ? currencyMismatchNote(li.currencyMismatchPin) : null,
+      // Only present on recurring lines, so a one-time-only quote hashes exactly as before contract terms.
+      ...(li.termMonths != null ? { term: `${li.termMonths}@${li.startDate ?? ""}${li.termYear ? `#${li.termYear.index + 1}/${li.termYear.count}` : ""}` } : {}),
     }))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return JSON.stringify({

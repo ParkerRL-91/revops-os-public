@@ -8,7 +8,7 @@
  */
 import { vi } from "vitest";
 import { HubSpotApiError } from "@/lib/hubspot/client";
-import { hubspotAmountOf, type FakeDeal } from "./support";
+import { hubspotAmountOf, hubspotTermFiguresOf, type FakeDeal } from "./support";
 
 export { dealRule, lines, type FakeDeal, type FakeLine } from "./support";
 
@@ -44,7 +44,10 @@ export function fakeHubspot() {
       if (type === "deals") {
         const d = world.deals[id];
         if (!d) throw new HubSpotApiError("not found", 404);
-        return { id, properties: { hs_object_id: id, dealname: d.name, hubspot_owner_id: d.owner, deal_currency_code: d.currency, ...(d.props ?? {}) } };
+        // A deal that derives its totals answers HubSpot's sums of the line figures.
+        const sum = (f: "hs_tcv" | "hs_acv") => String(Math.round(d.lines.reduce((s, l) => s + hubspotTermFiguresOf(l)[f] * 100, 0)) / 100);
+        const totals = d.deriveTotals ? { amount: sum("hs_tcv"), hs_tcv: sum("hs_tcv"), hs_acv: sum("hs_acv") } : {};
+        return { id, properties: { hs_object_id: id, dealname: d.name, hubspot_owner_id: d.owner, deal_currency_code: d.currency, ...totals, ...(d.props ?? {}) } };
       }
       return { id, properties: { name: "Acme Co", country: "Germany" } };
     }),
@@ -70,6 +73,8 @@ export function fakeHubspot() {
               recurringbillingfrequency: l.period ?? null,
               ...(l.startDate ? { hs_recurring_billing_start_date: l.startDate } : {}),
               ...(l.currency ? { hs_line_item_currency_code: l.currency } : {}),
+              ...(l.billingPeriod ? { hs_recurring_billing_period: l.billingPeriod } : {}),
+              ...Object.fromEntries(Object.entries(hubspotTermFiguresOf(l)).map(([k, v]) => [k, String(v)])),
             },
           },
         ];
@@ -86,6 +91,10 @@ export function fakeHubspot() {
           if (p.price !== undefined) l.price = Number(p.price);
           if (p.quantity !== undefined && !world.ignoreQuantityUpdates) l.quantity = Number(p.quantity);
           if (p.hs_recurring_billing_start_date !== undefined) l.startDate = p.hs_recurring_billing_start_date || null;
+          if (p.hs_recurring_billing_period !== undefined) l.billingPeriod = p.hs_recurring_billing_period || null;
+          if (p.name !== undefined) l.name = p.name;
+          if (p.hs_discount_percentage !== undefined) l.discountPercent = Number(p.hs_discount_percentage) || undefined;
+          if (p.discount !== undefined) l.discountPerUnit = Number(p.discount) || undefined;
         }
       }
       return {};
@@ -106,6 +115,9 @@ export function fakeHubspot() {
         period: properties.recurringbillingfrequency ?? null,
         startDate: properties.hs_recurring_billing_start_date ?? null,
         currency: properties.hs_line_item_currency_code,
+        billingPeriod: properties.hs_recurring_billing_period ?? null,
+        ...(properties.hs_discount_percentage ? { discountPercent: Number(properties.hs_discount_percentage) } : {}),
+        ...(properties.discount ? { discountPerUnit: Number(properties.discount) } : {}),
       });
       return { id, properties };
     }),

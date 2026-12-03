@@ -47,7 +47,21 @@ export interface QuotingLineItem {
   quantity: number;
   /** Current unit price from HubSpot, for computing drift against the engine's result. */
   price?: number;
+  /**
+   * HubSpot's billing FREQUENCY (`recurringbillingfrequency`: annually, monthly, ...), null for a
+   * one-time line. The name predates contract terms and is kept because rules and approval hashes read it;
+   * the term lives in `termMonths`.
+   */
   recurringBillingPeriod: string | null;
+  /**
+   * The line's term in months: `hs_recurring_billing_period`, else `hs_term_in_months`,
+   * else the frequency's default; 12 for each year of a year-line group; null for a one-time line.
+   */
+  termMonths?: number | null;
+  /** `hs_recurring_billing_start_date` as YYYY-MM-DD, or null. */
+  startDate?: string | null;
+  /** Set when the line is one year of a "<product> – Year k" set (term.ts groupYearLines). */
+  termYear?: { index: number; count: number } | null;
   /**
    * Raw line-item property values behind any `prop:` custom columns on the
    * resolved template. Only the properties the template asks for are
@@ -578,6 +592,8 @@ export interface QuotingTemplateColumnConfig {
   columns: QuotingTemplateColumn[];
   showTotalRow: boolean;
   totalLabel?: string;
+  /** "contract" (default) or "yearly". */
+  totalsDisplay?: "contract" | "yearly";
 }
 
 export interface QuotingTemplateHeaderField {

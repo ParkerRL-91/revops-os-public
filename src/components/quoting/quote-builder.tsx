@@ -66,7 +66,8 @@ import {
 } from '@/lib/quoting/client';
 import { QuotingRequestError } from '@/lib/quoting/client';
 import { sanitizeSectionHtml } from '@/lib/quoting/sanitize';
-import { formatAmount, sumMoney, type HeaderContext } from '@/lib/quoting/render-doc';
+import { formatAmount, quoteTermTotals, termCell, type HeaderContext } from '@/lib/quoting/render-doc';
+import { termCheckMessage, type TermCheck } from '@/lib/quoting/term-check';
 import { defaultColumnConfig, defaultHeaderConfig } from '@/lib/quoting/templates';
 import {
   STYLE_ACCENTS,
@@ -247,9 +248,10 @@ function CustomizedBadge() {
 
 // ── Deal header ───────────────────────────────────────────────────────────────
 
-function DealHeader({ context, linesHref }: { context: QuotingContext; linesHref: string }) {
+function DealHeader({ context, linesHref, termCheck }: { context: QuotingContext; linesHref: string; termCheck: TermCheck | null }) {
   const currency = context.deal.deal_currency_code || 'USD';
-  const total = sumMoney(context.lineItems.map((item) => item.amount));
+  // Totals follow each line's term (term.ts), so a 36-month line counts three years.
+  const totals = quoteTermTotals(context.lineItems);
 
   return (
     <div className="bg-surface rounded-lg border border-border p-6">
@@ -267,7 +269,7 @@ function DealHeader({ context, linesHref }: { context: QuotingContext; linesHref
       <div className="mt-4 border-t border-border pt-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-foreground-secondary">
-            {context.lineItems.length} line item{context.lineItems.length === 1 ? '' : 's'} totalling {formatAmount(total, currency)}
+            {context.lineItems.length} line item{context.lineItems.length === 1 ? '' : 's'}, total contract value {formatAmount(totals.tcv, currency)}
           </h2>
           <Link href={linesHref} className="text-sm font-medium text-accent hover:text-accent-hover" data-testid="edit-line-items">
             Edit line items
@@ -279,12 +281,35 @@ function DealHeader({ context, linesHref }: { context: QuotingContext; linesHref
             // lines share one SKU on real deals), so the key needs the index.
             <li key={`${item.sku}-${index}`} className="flex justify-between text-sm text-foreground-secondary">
               <span>
-                {item.name} <span className="text-foreground-muted">({item.sku} × {item.quantity})</span>
+                {item.name} <span className="text-foreground-muted">({item.sku} × {item.quantity} · {termCell(item)})</span>
               </span>
               <span className="tabular-nums">{formatAmount(item.amount, currency)}</span>
             </li>
           ))}
         </ul>
+        {termCheck?.status === 'mismatch' && (
+          <p className="mt-3 rounded-md border border-warning bg-warning-muted px-3 py-2 text-sm text-foreground" role="alert" data-testid="builder-term-check-warning">
+            {termCheckMessage(termCheck, (n) => formatAmount(n, currency))} Checked when the lines were last pushed; nothing was changed.
+          </p>
+        )}
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border pt-3 text-sm sm:grid-cols-4" data-testid="builder-term-totals">
+          <div>
+            <dt className="text-xs text-foreground-muted">Recurring per year</dt>
+            <dd className="tabular-nums text-foreground">{formatAmount(totals.recurringAnnual, currency)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-foreground-muted">One-time fees</dt>
+            <dd className="tabular-nums text-foreground">{formatAmount(totals.oneTime, currency)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-foreground-muted">Annual contract value (ACV)</dt>
+            <dd className="tabular-nums text-foreground">{formatAmount(totals.acv, currency)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-foreground-muted">Total contract value (TCV)</dt>
+            <dd className="tabular-nums font-semibold text-foreground">{formatAmount(totals.tcv, currency)}</dd>
+          </div>
+        </dl>
       </div>
     </div>
   );
@@ -2018,6 +2043,8 @@ export function QuoteBuilder({
   // Draft autosave & resume.
   const [contextLoadedAt, setContextLoadedAt] = useState<string>('');
   const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(null);
+  // HubSpot's own TCV / ACV check recorded by the last line push.
+  const [termCheck, setTermCheck] = useState<TermCheck | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
@@ -2101,6 +2128,7 @@ export function QuoteBuilder({
         const quote = await quotingQuotesApi.get(quoteId);
         // The saved builder payload (null until the quote is first autosaved).
         const saved = (quote?.payload ?? null) as QuotingDraftPayload | null;
+        setTermCheck(((quote?.payload ?? null) as { termCheck?: TermCheck } | null)?.termCheck ?? null);
         // A resumed quote dictates the template to compose against; fall back to
         // the URL-provided one for a fresh build.
         const templateForContext = saved?.templateId ?? initialTemplateId;
@@ -2813,7 +2841,8 @@ export function QuoteBuilder({
     Object.keys(overrides).length > 0 ||
     Object.keys(edits).length > 0 ||
     Object.keys(customSections).length > 0;
-  const lineItemTotal = sumMoney(context.lineItems.map((item) => item.amount));
+  // The approval amount is the total contract value.
+  const lineItemTotal = quoteTermTotals(context.lineItems).tcv;
   const approvalConfig: ApprovalConfig = {
     configured: approvalCtx?.configured ?? false,
     requireApprovalAlways: approvalCtx?.requireApprovalAlways ?? false,
@@ -2877,6 +2906,7 @@ export function QuoteBuilder({
     currency,
     validUntil,
     quoteDate: todayIso(),
+    lineItems: context.lineItems,
   };
 
   const styleLocked = (context.styleLocked ?? false) && currentUserRole !== 'ADMIN';
@@ -2936,7 +2966,7 @@ export function QuoteBuilder({
         />
       )}
 
-      <DealHeader context={context} linesHref={`/quoting/build/lines?dealId=${encodeURIComponent(dealId)}&quoteId=${encodeURIComponent(quoteId)}`} />
+      <DealHeader context={context} termCheck={termCheck} linesHref={`/quoting/build/lines?dealId=${encodeURIComponent(dealId)}&quoteId=${encodeURIComponent(quoteId)}`} />
 
       <div className="grid grid-cols-1 gap-6 min-[1100px]:grid-cols-[400px_minmax(0,1fr)]">
         {/* ── Control column ─────────────────────────────────────────── */}

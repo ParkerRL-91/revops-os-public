@@ -5,7 +5,21 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { COLUMN_DEFAULT_LABELS, COLUMN_KEYS, HEADER_DEFAULT_LABELS, HEADER_KEYS, defaultColumnConfig, defaultHeaderConfig, type ColumnConfig, type HeaderConfig } from "@/lib/quoting/templates";
+import {
+  COLUMN_DEFAULT_LABELS,
+  COLUMN_KEYS,
+  HEADER_DEFAULT_LABELS,
+  HEADER_KEYS,
+  TOTALS_DISPLAYS,
+  TOTALS_DISPLAY_LABELS,
+  defaultColumnConfig,
+  defaultHeaderConfig,
+  normalizeColumnConfig,
+  normalizeHeaderConfig,
+  type ColumnConfig,
+  type HeaderConfig,
+  type TotalsDisplay,
+} from "@/lib/quoting/templates";
 import { STYLE_ACCENTS, STYLE_PRESETS } from "@/lib/quoting/style";
 import { LOOK_META } from "@/lib/quoting/quote-looks";
 import { errorText, quotingFetch, useLoad } from "./api";
@@ -45,12 +59,13 @@ function Editor({ template, sections, onDone }: { template: TemplateDetail | nul
   const [active, setActive] = useState(template?.active ?? true);
   const [makeDefault, setMakeDefault] = useState(false);
   const [columns, setColumns] = useState<ColumnConfig>(() => {
-    const base = template?.columnConfig ?? defaultColumnConfig();
+    // A template saved before Term and Term total shows them as the renderer does (read-time defaults).
+    const base = template ? normalizeColumnConfig(template.columnConfig) : defaultColumnConfig();
     const known = new Set(base.columns.map((c) => c.key));
     return { ...base, columns: [...base.columns, ...COLUMN_KEYS.filter((k) => !known.has(k)).map((key) => ({ key, enabled: false }))] };
   });
   const [header, setHeader] = useState<HeaderConfig>(() => {
-    const base = template?.headerConfig ?? defaultHeaderConfig();
+    const base = template ? normalizeHeaderConfig(template.headerConfig) : defaultHeaderConfig();
     const known = new Set(base.map((h) => h.key));
     return [...base, ...HEADER_KEYS.filter((k) => !known.has(k)).map((key) => ({ key, enabled: false }))];
   });
@@ -182,6 +197,24 @@ function Editor({ template, sections, onDone }: { template: TemplateDetail | nul
           <Check2 checked={columns.showTotalRow} onChange={(v) => setColumns((c) => ({ ...c, showTotalRow: v }))} label="Show a total row" />
           <Input aria-label="Total row label" className="h-8 max-w-xs" placeholder="Total" value={columns.totalLabel ?? ""} onChange={(e) => setColumns((c) => ({ ...c, totalLabel: e.target.value || undefined }))} />
         </div>
+        <Field
+          label="Totals display"
+          hint="Contract totals show recurring per year, one-time fees, annual contract value (ACV) and total contract value (TCV). The year-by-year schedule shows each contract year's total (one-time fees in Year 1), then the TCV. A quote whose lines are all one billing period shows a single total either way."
+        >
+          <Select
+            aria-label="Totals display"
+            value={columns.totalsDisplay ?? "contract"}
+            onChange={(e) => setColumns((c) => ({ ...c, totalsDisplay: e.target.value as TotalsDisplay }))}
+            className="max-w-xs"
+            data-testid="template-totals-display"
+          >
+            {TOTALS_DISPLAYS.map((d) => (
+              <option key={d} value={d}>
+                {TOTALS_DISPLAY_LABELS[d]}
+              </option>
+            ))}
+          </Select>
+        </Field>
       </div>
 
       <div className="space-y-2">

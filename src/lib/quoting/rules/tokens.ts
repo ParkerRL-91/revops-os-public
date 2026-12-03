@@ -6,6 +6,7 @@
  */
 
 import type { RuleContext, ValidateBodyResult } from './types';
+import { contractTerm, frequencyAdverb, lineTerm, normalizeFrequency, termTotals, type TermLineInput } from '../term';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -57,8 +58,41 @@ export function computeVariables(context: RuleContext): Record<string, string | 
     variables.is_multi_year = variables.term_months > 12;
   }
   if (Array.isArray(context.lineItems)) {
-    const total = context.lineItems.reduce((sum: any, item: any) => sum + (Number(item.amount) || 0), 0);
-    variables.total_amount_formatted = formatCurrency(total, variables.currency);
+    // Totals follow each line's term (term.ts); total_amount_formatted is the TCV.
+    const lines: TermLineInput[] = context.lineItems.map((item: any) => ({
+      amount: Number(item.amount) || 0,
+      frequency: item.recurringBillingPeriod,
+      termMonths: item.termMonths ?? null,
+      startDate: item.startDate ?? null,
+    }));
+    const totals = termTotals(lines);
+    variables.total_amount_formatted = formatCurrency(totals.tcv, variables.currency);
+    variables.tcv_formatted = formatCurrency(totals.tcv, variables.currency);
+    variables.acv_formatted = formatCurrency(totals.acv, variables.currency);
+    variables.arr_formatted = formatCurrency(totals.arr, variables.currency);
+    variables.one_time_formatted = formatCurrency(totals.oneTime, variables.currency);
+    // The dominant billing frequency: the one carrying the most recurring annual value (then the most lines).
+    const byFrequency = new Map<string, { cents: number; lines: number }>();
+    for (const line of lines) {
+      const f = normalizeFrequency(line.frequency);
+      if (!f) continue;
+      const entry = byFrequency.get(f) ?? { cents: 0, lines: 0 };
+      entry.cents += Math.abs(lineTerm(line).annualCents);
+      entry.lines += 1;
+      byFrequency.set(f, entry);
+    }
+    const dominant = [...byFrequency.entries()].sort((a, b) => b[1].cents - a[1].cents || b[1].lines - a[1].lines)[0]?.[0];
+    variables.billing_frequency = frequencyAdverb(dominant) ?? 'annually';
+    // Deal dates win when both are set; otherwise the term comes from the recurring lines.
+    if (!(start && end && end > start)) {
+      const term = contractTerm(lines);
+      if (term) {
+        variables.term_start = term.start;
+        variables.term_end = term.end;
+        variables.term_months = term.months;
+        variables.is_multi_year = term.months > 12;
+      }
+    }
   }
   return variables;
 }
@@ -78,6 +112,11 @@ export const RESERVED_VARIABLE_NAMES = [
   'term_months',
   'is_multi_year',
   'total_amount_formatted',
+  'tcv_formatted',
+  'acv_formatted',
+  'arr_formatted',
+  'one_time_formatted',
+  'billing_frequency',
 ];
 
 // ── Inline {{token}} substitution ────────────────────────────────────────────

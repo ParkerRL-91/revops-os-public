@@ -4,6 +4,7 @@ import {
   customLineItemProperties,
   fetchLiveDealContext,
   DEAL_PROPERTIES,
+  LINE_ITEM_PROPERTIES,
   ruleReferencedProperties,
   type DealContextReader,
 } from "./context";
@@ -40,7 +41,7 @@ describe("fetchLiveDealContext", () => {
     expect(ctx.company).toEqual({ name: "Acme Inc" });
     expect(ctx.contactIds).toEqual(["p1"]);
     expect(ctx.lineItems).toEqual([
-      { id: "li1", sku: "SKU", name: "Seat", productId: "9", amount: 100, quantity: 2, price: 50, recurringBillingPeriod: "annually", props: { custom_x: "x" } },
+      { id: "li1", sku: "SKU", name: "Seat", productId: "9", amount: 100, quantity: 2, price: 50, recurringBillingPeriod: "annually", termMonths: 12, startDate: null, termYear: null, props: { custom_x: "x" } },
     ]);
   });
 
@@ -134,5 +135,38 @@ describe("rule-referenced properties", () => {
     expect(r.getCompany).toHaveBeenCalledWith("c1", ["name", "country", "industry"]);
     expect(ctx.deal.region_tier).toBe("gold");
     expect(ctx.company.industry).toBe("Health");
+  });
+});
+
+describe("assembleDealContext term fields", () => {
+  const line = (id: string, props: Record<string, string | null>) => ({ id, properties: { quantity: "1", price: "100", amount: "100", ...props } });
+
+  it("reads the term from hs_recurring_billing_period, then hs_term_in_months; one-time lines have none", () => {
+    const ctx = assembleDealContext({
+      deal: {},
+      company: null,
+      contactIds: [],
+      lineItems: [
+        line("a", { name: "A", recurringbillingfrequency: "annually", hs_recurring_billing_period: "P36M", hs_recurring_billing_start_date: "2027-04-01" }),
+        line("b", { name: "B", recurringbillingfrequency: "monthly", hs_term_in_months: "24" }),
+        line("c", { name: "C", recurringbillingfrequency: null, hs_recurring_billing_period: "P36M" }),
+      ],
+    });
+    expect(ctx.lineItems.map((li) => [li.id, li.termMonths, li.startDate, li.termYear])).toEqual([
+      ["a", 36, "2027-04-01", null],
+      ["b", 24, null, null],
+      ["c", null, null, null],
+    ]);
+    expect(LINE_ITEM_PROPERTIES).toEqual(expect.arrayContaining(["hs_recurring_billing_period", "hs_term_in_months", "hs_recurring_billing_start_date"]));
+  });
+
+  it("groups year lines into 12-month years even when HubSpot holds the copied P36M on each", () => {
+    const year = (id: string, k: number, start: string) =>
+      line(id, { name: `Platform – Year ${k}`, hs_product_id: "7", recurringbillingfrequency: "annually", hs_recurring_billing_period: "P36M", hs_recurring_billing_start_date: start });
+    const ctx = assembleDealContext({ deal: {}, company: null, contactIds: [], lineItems: [year("y2", 2, "2028-04-01"), year("y1", 1, "2027-04-01")] });
+    expect(ctx.lineItems.map((li) => [li.id, li.termMonths, li.termYear])).toEqual([
+      ["y1", 12, { index: 0, count: 2 }],
+      ["y2", 12, { index: 1, count: 2 }],
+    ]);
   });
 });

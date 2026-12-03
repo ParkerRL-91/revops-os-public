@@ -9,6 +9,7 @@ import type { DealContext } from "./context";
 import { hubspotLineAmount, roundMoney } from "./pricing-math";
 import { priceLineByBook, type BookedLine, type PriceBookContext } from "./price-book";
 import type { DealPricingInput } from "./pricing";
+import { groupYearLines, MAX_TERM_MONTHS, parsePeriodMonths, yearName } from "./term";
 
 export const MAX_STAGED_LINES = 200;
 export const MAX_YEARS = 10;
@@ -25,12 +26,27 @@ export interface StagedLine {
   /** New lines only: the yearly uplift applied `year` times to the catalog price. */
   uplift: { percent: number; year: number } | null;
   /** Live lines only: HubSpot's values when the line was staged, to detect a change made in HubSpot since. */
-  baseline: { quantity: number; price: number; startDate: string | null } | null;
+  baseline: { quantity: number; price: number; startDate: string | null; termMonths?: number | null; discountPercent?: number | null } | null;
   /**
    * Live lines only: the rep removed it, so the push archives it. Kept rather than dropped so a live
    * line missing from the staged set can only mean it was added in HubSpot after staging.
    */
   removed: boolean;
+  /**
+   * All optional so drafts saved before it still load. A recurring line's term in months
+   * (12 for each year of a group); null or absent: HubSpot's term for a live line, the product's
+   * billing period (else 12) for a new one.
+   */
+  termMonths?: number | null;
+  /** The term line this row is one year of ("Edit each year"); rows sharing it are years 1..N by start date. */
+  group?: string | null;
+  /** The line's discount: a percentage, or a flat amount per unit. Null or absent keeps HubSpot's (live) or none (new). */
+  discountPercent?: number | null;
+  discountPerUnit?: number | null;
+  /** New year rows split from a live line: the push creates them from that line's list price, not the catalog. */
+  splitFrom?: string | null;
+  /** The billing frequency, for display only (the push re-reads it from HubSpot or the catalog). Null: one-time. */
+  frequency?: string | null;
 }
 
 /** The catalog facts a new line is priced and created from (see products.ts). */
@@ -93,12 +109,32 @@ export function normalizeStagedLines(raw: unknown): StagedLine[] | undefined {
       const bq = finite(b.quantity);
       const bp = finite(b.price);
       if (bq !== null && bp !== null) {
-        baseline = { quantity: bq, price: bp, startDate: typeof b.startDate === "string" && isRealDay(b.startDate) ? b.startDate : null };
+        const bt = finite(b.termMonths);
+        const bd = finite(b.discountPercent);
+        baseline = {
+          quantity: bq,
+          price: bp,
+          startDate: typeof b.startDate === "string" && isRealDay(b.startDate) ? b.startDate : null,
+          ...(bt !== null ? { termMonths: bt } : {}),
+          ...(bd !== null ? { discountPercent: bd } : {}),
+        };
       }
     }
 
+    const termMonths = finite(r.termMonths);
+    const discountPercent = finite(r.discountPercent);
+    const discountPerUnit = finite(r.discountPerUnit);
+    const group = typeof r.group === "string" && KEY.test(r.group) ? r.group : null;
+    const splitFrom = !hubspotId && typeof r.splitFrom === "string" && HUBSPOT_ID.test(r.splitFrom) ? r.splitFrom : null;
+
     seen.add(key);
     lines.push({
+      ...(termMonths !== null && Number.isInteger(termMonths) && termMonths >= 1 && termMonths <= MAX_TERM_MONTHS ? { termMonths } : {}),
+      ...(group ? { group } : {}),
+      ...(discountPercent !== null && discountPercent >= 0 && discountPercent <= 100 ? { discountPercent: Math.round(discountPercent * 100) / 100 } : {}),
+      ...(discountPerUnit !== null && discountPerUnit >= 0 && discountPerUnit <= 1e9 ? { discountPerUnit: Math.round(discountPerUnit * 100) / 100 } : {}),
+      ...(splitFrom ? { splitFrom } : {}),
+      ...(typeof r.frequency === "string" && r.frequency.trim() ? { frequency: text(r.frequency, 40) } : {}),
       removed: hubspotId !== null && r.removed === true,
       key,
       hubspotId,
@@ -114,14 +150,29 @@ export function normalizeStagedLines(raw: unknown): StagedLine[] | undefined {
   return lines;
 }
 
-/** The deal's live lines as staged lines, each carrying its HubSpot values as the baseline. */
+/**
+ * The deal's live lines as staged lines, each carrying its HubSpot values as the baseline. Each
+ * recurring line carries its term; "<product> – Year k" lines a year apart become the rows of one
+ * term line (term.ts groupYearLines), 12 months each.
+ */
 export function stagedFromLive(ctx: Pick<DealContext, "lineItems" | "rawLineItems">): StagedLine[] {
+  const years = groupYearLines(
+    ctx.lineItems.flatMap((item, index) =>
+      item.id
+        ? [{ id: item.id, productId: item.productId, name: item.name, startDate: ctx.rawLineItems?.[index]?.hs_recurring_billing_start_date ?? null, frequency: item.recurringBillingPeriod }]
+        : []
+    )
+  );
   return ctx.lineItems.flatMap((item, index) => {
     if (!item.id) return [];
     const raw = ctx.rawLineItems?.[index] ?? {};
     const start = raw.hs_recurring_billing_start_date ? String(raw.hs_recurring_billing_start_date).slice(0, 10) : null;
     const startDate = start && isRealDay(start) ? start : null;
     const price = item.price ?? 0;
+    const member = years.get(item.id);
+    const recurring = Boolean(item.recurringBillingPeriod);
+    const discountPercent = Number(raw.hs_discount_percentage) || 0;
+    const discountPerUnit = Number(raw.discount) || 0;
     return [
       {
         key: `hs_${item.id}`,
@@ -132,8 +183,19 @@ export function stagedFromLive(ctx: Pick<DealContext, "lineItems" | "rawLineItem
         quantity: item.quantity,
         startDate,
         uplift: null,
-        baseline: { quantity: item.quantity, price, startDate },
+        baseline: {
+          quantity: item.quantity,
+          price,
+          startDate,
+          ...(recurring ? { termMonths: member ? 12 : (item.termMonths ?? 12) } : {}),
+          ...(discountPercent > 0 ? { discountPercent } : {}),
+        },
         removed: false,
+        ...(recurring ? { frequency: item.recurringBillingPeriod } : {}),
+        ...(recurring ? { termMonths: member ? 12 : (item.termMonths ?? 12) } : {}),
+        ...(member ? { group: member.group } : {}),
+        ...(discountPercent > 0 ? { discountPercent } : {}),
+        ...(discountPerUnit > 0 ? { discountPerUnit } : {}),
       },
     ];
   });
@@ -160,9 +222,13 @@ export function addYears(day: string, years: number): string {
 
 export class StagedLineInputError extends Error {}
 
-/** One staged line per contract year, a year apart, named "<product> – Year k", uplift applied k-1 times. */
+/**
+ * A product over `years` contract years: with no uplift, ONE line whose term is the whole
+ * contract ("Same every year"); with an uplift, one row per year a year apart, named
+ * "<product> – Year k", uplift applied k-1 times, grouped as one term line of 12-month years.
+ */
 export function multiYearLines(args: {
-  product: Pick<CatalogEntry, "id" | "name" | "sku">;
+  product: Pick<CatalogEntry, "id" | "name" | "sku"> & Partial<Pick<CatalogEntry, "recurringBillingFrequency" | "billingPeriod">>;
   years: number;
   startDate: string;
   upliftPercent: number;
@@ -174,17 +240,23 @@ export function multiYearLines(args: {
   if (!isRealDay(startDate)) throw new StagedLineInputError("Choose a valid start date.");
   if (!(upliftPercent >= 0 && upliftPercent <= MAX_UPLIFT_PERCENT)) throw new StagedLineInputError(`The uplift must be between 0% and ${MAX_UPLIFT_PERCENT}%.`);
   if (!(quantity > 0)) throw new StagedLineInputError("The quantity must be greater than zero.");
+  const frequency = product.recurringBillingFrequency ?? null;
+  const base = { hubspotId: null, productId: product.id, sku: product.sku, quantity, baseline: null, removed: false, ...(frequency ? { frequency } : {}) };
+  if (years === 1 || upliftPercent === 0) {
+    // One contract year keeps the product's own billing period (else 12 months); several identical years are one line.
+    const termMonths = years === 1 ? (parsePeriodMonths(product.billingPeriod) ?? 12) : 12 * years;
+    // A product known to be one-time (frequency null) has no term.
+    return [{ ...base, key: args.newKey(), name: product.name, startDate, uplift: { percent: upliftPercent, year: 0 }, ...(product.recurringBillingFrequency === null ? {} : { termMonths }) }];
+  }
+  const group = args.newKey();
   return Array.from({ length: years }, (_, year) => ({
+    ...base,
     key: args.newKey(),
-    hubspotId: null,
-    productId: product.id,
-    sku: product.sku,
-    name: years === 1 ? product.name : `${product.name} – Year ${year + 1}`,
-    quantity,
+    name: yearName(product.name, year + 1),
     startDate: addYears(startDate, year),
     uplift: { percent: upliftPercent, year },
-    baseline: null,
-    removed: false,
+    termMonths: 12,
+    group,
   }));
 }
 
@@ -204,6 +276,19 @@ export function bookedFields(booked: BookedLine) {
 export function orderByStartDate<T extends { startDate: string | null }>(lines: T[]): T[] {
   const startOf = (line: T) => line.startDate ?? "￿";
   return [...lines].sort((a, b) => startOf(a).localeCompare(startOf(b)));
+}
+
+/**
+ * The HubSpot line discount a staged line will hold: its own percentage or per-unit amount
+ * where set, else the live line's. Only positive values are returned, as the pricing input carries them.
+ */
+export function stagedDiscount(
+  line: Pick<StagedLine, "discountPercent" | "discountPerUnit">,
+  live: { discountPercent?: number; discountPerUnit?: number } = {}
+): { discountPercent?: number; discountPerUnit?: number } {
+  const percent = line.discountPercent ?? live.discountPercent ?? 0;
+  const perUnit = line.discountPerUnit ?? live.discountPerUnit ?? 0;
+  return { ...(percent > 0 ? { discountPercent: percent } : {}), ...(perUnit > 0 ? { discountPerUnit: perUnit } : {}) };
 }
 
 export interface StagedPricingProblem {
@@ -240,17 +325,22 @@ export function stagedPricingInput(
       }
       const price = live.currentPriceById.get(line.hubspotId) ?? 0;
       const liveAmount = live.currentAmountById?.get(line.hubspotId);
+      const discount = stagedDiscount(line, liveLine);
+      const sameDiscount = (discount.discountPercent ?? 0) === (liveLine.discountPercent ?? 0) && (discount.discountPerUnit ?? 0) === (liveLine.discountPerUnit ?? 0);
       const amount =
-        line.quantity === liveLine.quantity && liveAmount !== undefined ? liveAmount : hubspotLineAmount(price, line.quantity, liveLine);
+        line.quantity === liveLine.quantity && sameDiscount && liveAmount !== undefined ? liveAmount : hubspotLineAmount(price, line.quantity, discount);
+      const liveNoDiscount = { ...liveLine };
+      delete liveNoDiscount.discountPercent;
+      delete liveNoDiscount.discountPerUnit;
       // A book line is re-priced by the book at the staged quantity, never left at
       // the live quantity's book amount.
       const entry = book?.entries.get(liveLine.productId);
       if (entry) {
-        const { listLineAmount: _l, floorAmount: _f, floorName: _n, floorRuleId: _r, bookTrace: _t, bookName: _b, bookVersion: _v, bookNote: _c, ...plain } = liveLine;
+        const { listLineAmount: _l, floorAmount: _f, floorName: _n, floorRuleId: _r, bookTrace: _t, bookName: _b, bookVersion: _v, bookNote: _c, ...plain } = liveNoDiscount;
         const { booked, note } = priceLineByBook(entry, line.quantity, live.currency, book?.terms.get(line.hubspotId) ?? null);
-        lineItems.push({ ...plain, quantity: line.quantity, ...(booked ? bookedFields(booked) : note ? { bookNote: note } : {}) });
+        lineItems.push({ ...plain, ...discount, quantity: line.quantity, ...(booked ? bookedFields(booked) : note ? { bookNote: note } : {}) });
       } else {
-        lineItems.push({ ...liveLine, quantity: line.quantity });
+        lineItems.push({ ...liveNoDiscount, ...discount, quantity: line.quantity });
       }
       currentPriceById.set(line.hubspotId, price);
       currentAmountById.set(line.hubspotId, amount);
@@ -262,6 +352,7 @@ export function stagedPricingInput(
       continue;
     }
     const { booked, note } = priceLineByBook(book?.entries.get(product.id), line.quantity, live.currency, line.uplift);
+    const discount = stagedDiscount(line);
     if (booked) {
       // Created at the book's cents unit price, so the post-push reprice finds no drift:
       // a book price is enough even when HubSpot has no price in the deal currency.
@@ -273,11 +364,32 @@ export function stagedPricingInput(
         productId: product.id,
         quantity: line.quantity,
         recurringBillingPeriod: product.recurringBillingFrequency,
+        ...discount,
         ...bookedFields(booked),
         ...upliftOf(line.uplift),
       });
       currentPriceById.set(line.key, createPrice);
-      currentAmountById.set(line.key, hubspotLineAmount(createPrice, line.quantity));
+      currentAmountById.set(line.key, hubspotLineAmount(createPrice, line.quantity, discount));
+      continue;
+    }
+    // A year split from a live line starts from that line's list price, so an unchanged
+    // year prices exactly like the year it was split from.
+    const source = line.splitFrom ? liveById.get(line.splitFrom) : undefined;
+    if (source) {
+      const list = upliftedListPrice(source.listUnitPrice, line.uplift);
+      lineItems.push({
+        lineItemId: line.key,
+        sku: product.sku,
+        name: line.name || product.name,
+        productId: product.id,
+        quantity: line.quantity,
+        listUnitPrice: list,
+        recurringBillingPeriod: product.recurringBillingFrequency,
+        ...discount,
+        ...upliftOf(line.uplift),
+      });
+      currentPriceById.set(line.key, list);
+      currentAmountById.set(line.key, hubspotLineAmount(list, line.quantity, discount));
       continue;
     }
     if (product.listPrice === null) {
@@ -293,11 +405,12 @@ export function stagedPricingInput(
       quantity: line.quantity,
       listUnitPrice: list,
       recurringBillingPeriod: product.recurringBillingFrequency,
+      ...discount,
       ...(note ? { bookNote: note } : {}),
       ...upliftOf(line.uplift),
     });
     currentPriceById.set(line.key, list);
-    currentAmountById.set(line.key, hubspotLineAmount(list, line.quantity));
+    currentAmountById.set(line.key, hubspotLineAmount(list, line.quantity, discount));
   }
 
   return { input: { ...live, lineItems, currentPriceById, currentAmountById }, problems };

@@ -15,12 +15,17 @@ import { hasRole } from "@/lib/auth/roles";
 import { getQuotingCapabilities } from "./capabilities";
 import { fetchLiveDealContext, type DealContext } from "./context";
 import { dealLockKey } from "./deal-lock";
-import { pricesDiffer, repriceDeal, selectPriceUpdates, type PricingHubSpot, type RepriceSummary } from "./pricing";
+import { lastWrittenBaseline, pricesDiffer, repriceDeal, selectPriceUpdates, type PricingHubSpot, type RepriceSummary } from "./pricing";
 import { priceLineByBook, type PriceBookContext } from "./price-book";
 import { loadPriceBookContext } from "./price-book-store";
 import { roundMoney } from "./pricing-math";
 import { readCatalog, type CatalogProduct, type ProductReader } from "./products";
 import { stagedFromLive, upliftedListPrice, type StagedLine } from "./staged-lines";
+import { shapeForPush, type ShapeChange } from "./term-lines";
+import { periodOf } from "./term";
+import { reconcileTermFigures, type TermCheck } from "./term-check";
+
+export { reconcileTermFigures, termCheckMessage, type TermCheck, type TermCheckLine } from "./term-check";
 
 export interface LivePushLine {
   id: string;
@@ -28,6 +33,11 @@ export interface LivePushLine {
   quantity: number;
   price: number;
   startDate: string | null;
+  /** The line's billing frequency, `hs_recurring_billing_period` and HubSpot discount. */
+  frequency?: string | null;
+  billingPeriod?: string | null;
+  discountPercent?: number;
+  discountPerUnit?: number;
 }
 
 export interface PushConflict {
@@ -47,11 +57,15 @@ export interface PlannedCreate {
 }
 
 export interface PushPlan {
+  /** The staged lines as the push writes them (identical year groups merged, ramps named per year). */
+  lines: StagedLine[];
+  /** Term lines whose HubSpot shape the push changes. */
+  shapeChanges: ShapeChange[];
   creates: PlannedCreate[];
   updates: Array<{ key: string; hubspotId: string; name: string; properties: Record<string, string> }>;
   archives: Array<{ key: string; hubspotId: string; name: string }>;
-  /** Live lines the push keeps, with the quantity and start date they must hold afterward. */
-  expected: Map<string, { quantity: number; startDate: string | null }>;
+  /** Live lines the push keeps, with the quantity, start date and (recurring) billing period they must hold afterward. */
+  expected: Map<string, { quantity: number; startDate: string | null; billingPeriod?: string | null }>;
   conflicts: PushConflict[];
   problems: Array<{ key: string; message: string }>;
 }
@@ -59,11 +73,33 @@ export interface PushPlan {
 const day = (value: string | null | undefined): string | null => (value ? String(value).slice(0, 10) : null);
 
 export function livePushLines(ctx: Pick<DealContext, "lineItems" | "rawLineItems">): LivePushLine[] {
-  return ctx.lineItems.flatMap((item, i) =>
-    item.id
-      ? [{ id: item.id, name: item.name, quantity: item.quantity, price: item.price ?? 0, startDate: day(ctx.rawLineItems?.[i]?.hs_recurring_billing_start_date) }]
-      : []
-  );
+  return ctx.lineItems.flatMap((item, i) => {
+    if (!item.id) return [];
+    const raw = ctx.rawLineItems?.[i] ?? {};
+    const discountPercent = Number(raw.hs_discount_percentage) || 0;
+    const discountPerUnit = Number(raw.discount) || 0;
+    return [
+      {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        price: item.price ?? 0,
+        startDate: day(raw.hs_recurring_billing_start_date),
+        frequency: item.recurringBillingPeriod ?? null,
+        billingPeriod: raw.hs_recurring_billing_period ?? null,
+        ...(discountPercent > 0 ? { discountPercent } : {}),
+        ...(discountPerUnit > 0 ? { discountPerUnit } : {}),
+      },
+    ];
+  });
+}
+
+/** The HubSpot discount properties a staged line sets, where it sets one. */
+function discountProperties(line: StagedLine, current?: LivePushLine): Record<string, string> {
+  const properties: Record<string, string> = {};
+  if (line.discountPercent != null && line.discountPercent !== (current?.discountPercent ?? 0)) properties.hs_discount_percentage = String(line.discountPercent);
+  if (line.discountPerUnit != null && line.discountPerUnit !== (current?.discountPerUnit ?? 0)) properties.discount = String(line.discountPerUnit);
+  return properties;
 }
 
 /** HubSpot properties for a new line: the catalog facts, the staged quantity and start date, in the deal currency. */
@@ -78,23 +114,56 @@ export function createProperties(line: StagedLine, product: CatalogProduct, list
   if (product.sku) properties.hs_sku = product.sku;
   if (product.recurringBillingFrequency) {
     properties.recurringbillingfrequency = product.recurringBillingFrequency;
-    if (product.billingPeriod) properties.hs_recurring_billing_period = product.billingPeriod;
+    // The staged term wins over the product's period: a year row is P12M even when the
+    // product sells P36M, which the old helper copied onto every year.
+    const period = line.termMonths ? periodOf(line.termMonths) : product.billingPeriod;
+    if (period) properties.hs_recurring_billing_period = period;
     if (line.startDate) properties.hs_recurring_billing_start_date = line.startDate;
   }
+  Object.assign(properties, discountProperties(line));
   return properties;
 }
 
-/** Pure: what the push must do, or why it must not. */
+/**
+ * The list price a new line is created at: the book's cents unit price, else the list price of the
+ * live line it was split from, else the catalog price; uplift included. Null when there is none.
+ */
+function createPrice(
+  line: StagedLine,
+  product: CatalogProduct | undefined,
+  currency: string,
+  book: PriceBookContext | null,
+  listPriceById: Map<string, number>
+): number | null {
+  if (!product) return null;
+  const { booked } = priceLineByBook(book?.entries.get(product.id), line.quantity, currency, line.uplift);
+  if (booked) return roundMoney(booked.listUnitPrice);
+  const source = line.splitFrom ? listPriceById.get(line.splitFrom) : undefined;
+  if (source !== undefined) return upliftedListPrice(source, line.uplift);
+  return product.listPrice === null ? null : upliftedListPrice(product.listPrice, line.uplift);
+}
+
+/**
+ * Pure: what the push must do, or why it must not. `listPriceById` is each live line's list price
+ * (the price the last written pricing run started from, else its HubSpot price); it prices split
+ * years and decides whether a group's years are identical.
+ */
 export function planLinePush(
-  staged: StagedLine[],
+  stagedIn: StagedLine[],
   live: LivePushLine[],
   catalog: Map<string, CatalogProduct>,
   currency: string,
-  book: PriceBookContext | null = null
+  book: PriceBookContext | null = null,
+  listPriceById: Map<string, number> = new Map()
 ): PushPlan {
   const liveById = new Map(live.map((l) => [l.id, l]));
+  const listOf = new Map(live.map((l) => [l.id, listPriceById.get(l.id) ?? l.price]));
+  const shape = shapeForPush(stagedIn, (line) =>
+    line.hubspotId ? (listOf.get(line.hubspotId) ?? null) : createPrice(line, catalog.get(line.productId), currency, book, listOf)
+  );
+  const staged = shape.lines;
   const stagedIds = new Set(staged.flatMap((l) => (l.hubspotId ? [l.hubspotId] : [])));
-  const plan: PushPlan = { creates: [], updates: [], archives: [], expected: new Map(), conflicts: [], problems: [] };
+  const plan: PushPlan = { lines: staged, shapeChanges: shape.changes, creates: [], updates: [], archives: [], expected: new Map(), conflicts: [], problems: [] };
 
   for (const line of live) {
     if (!stagedIds.has(line.id)) plan.conflicts.push({ hubspotId: line.id, name: line.name, reason: "added_in_hubspot" });
@@ -125,8 +194,13 @@ export function planLinePush(
       const properties: Record<string, string> = {};
       if (line.quantity !== current.quantity) properties.quantity = String(line.quantity);
       if (line.startDate !== current.startDate) properties.hs_recurring_billing_start_date = line.startDate ?? "";
+      // The term, the year name and the discount the rep staged.
+      const period = current.frequency && line.termMonths ? periodOf(line.termMonths) : null;
+      if (period && period !== current.billingPeriod) properties.hs_recurring_billing_period = period;
+      if (line.name && line.name !== current.name) properties.name = line.name;
+      Object.assign(properties, discountProperties(line, current));
       if (Object.keys(properties).length > 0) plan.updates.push({ key: line.key, hubspotId: line.hubspotId, name: line.name || current.name, properties });
-      plan.expected.set(line.hubspotId, { quantity: line.quantity, startDate: line.startDate });
+      plan.expected.set(line.hubspotId, { quantity: line.quantity, startDate: line.startDate, ...(period ? { billingPeriod: period } : {}) });
       continue;
     }
     const product = catalog.get(line.productId);
@@ -136,12 +210,11 @@ export function planLinePush(
     }
     // A price book line is created at the book's cents unit price, uplift included, even when HubSpot
     // has no price in the deal currency; the reprice then finds no drift.
-    const { booked } = priceLineByBook(book?.entries.get(product.id), line.quantity, currency, line.uplift);
-    if (!booked && product.listPrice === null) {
+    const listPrice = createPrice(line, product, currency, book, listOf);
+    if (listPrice === null) {
       plan.problems.push({ key: line.key, message: `${product.name} has no price in ${currency}.` });
       continue;
     }
-    const listPrice = booked ? roundMoney(booked.listUnitPrice) : upliftedListPrice(product.listPrice as number, line.uplift);
     const properties = createProperties(line, product, listPrice, currency);
     plan.creates.push({
       key: line.key,
@@ -159,7 +232,7 @@ export function planLinePush(
 export interface PushMismatch {
   hubspotId: string;
   name: string;
-  field: "missing" | "still_present" | "quantity" | "price" | "start_date";
+  field: "missing" | "still_present" | "quantity" | "price" | "start_date" | "billing_period";
   expected: string;
   actual: string;
 }
@@ -167,7 +240,7 @@ export interface PushMismatch {
 /** Pure: compare the lines HubSpot holds after the push with what the push meant to leave there. */
 export function verifyPush(args: {
   after: LivePushLine[];
-  expected: Map<string, { quantity: number; startDate: string | null; price: number }>;
+  expected: Map<string, { quantity: number; startDate: string | null; price: number; billingPeriod?: string | null }>;
   archivedIds: string[];
 }): PushMismatch[] {
   const byId = new Map(args.after.map((l) => [l.id, l]));
@@ -181,6 +254,10 @@ export function verifyPush(args: {
     if (got.quantity !== want.quantity) mismatches.push({ hubspotId: id, name: got.name, field: "quantity", expected: String(want.quantity), actual: String(got.quantity) });
     if (pricesDiffer(got.price, want.price)) mismatches.push({ hubspotId: id, name: got.name, field: "price", expected: want.price.toFixed(2), actual: got.price.toFixed(2) });
     if (got.startDate !== want.startDate) mismatches.push({ hubspotId: id, name: got.name, field: "start_date", expected: want.startDate ?? "none", actual: got.startDate ?? "none" });
+    // A recurring line's term is part of what the push writes.
+    if (want.billingPeriod && got.billingPeriod !== want.billingPeriod) {
+      mismatches.push({ hubspotId: id, name: got.name, field: "billing_period", expected: want.billingPeriod, actual: got.billingPeriod ?? "none" });
+    }
   }
   for (const id of args.archivedIds) {
     const got = byId.get(id);
@@ -229,6 +306,10 @@ export type PushOutcome =
       repriceStatus: "NOOP" | "WRITTEN" | "SKIPPED";
       mismatches: PushMismatch[];
       lines: StagedLine[];
+      /** Term lines whose HubSpot shape changed (merged into one line, or written per year). */
+      shapeChanges: ShapeChange[];
+      /** HubSpot's own TCV / ACV compared with the quote's after a verified push (null after a failed read-back). */
+      termCheck: TermCheck | null;
     };
 
 export class LinePushFailedError extends Error {
@@ -241,7 +322,16 @@ export class LinePushFailedError extends Error {
   }
 }
 
-const READ_BACK_LINE_PROPERTIES = ["hs_recurring_billing_period", "hs_term_in_months", "hs_line_item_currency_code"];
+const READ_BACK_LINE_PROPERTIES = ["hs_recurring_billing_period", "hs_term_in_months", "hs_line_item_currency_code", "hs_tcv", "hs_acv", "hs_arr"];
+// The deal's own term totals, read back after a push for the reconciliation.
+const READ_BACK_DEAL = { deal: ["hs_tcv", "hs_acv"], company: [] as string[] };
+
+async function saveTermCheck(orgId: string, quoteId: string, check: TermCheck): Promise<void> {
+  await db
+    .update(quotingQuotes)
+    .set({ payload: sql`jsonb_set(coalesce(${quotingQuotes.payload}, '{}'::jsonb), '{termCheck}', ${JSON.stringify(check)}::jsonb)`, updatedAt: new Date() })
+    .where(and(eq(quotingQuotes.orgId, orgId), eq(quotingQuotes.id, quoteId)));
+}
 
 async function saveLineTerms(orgId: string, dealId: string, lineItemId: string, uplift: { percent: number; year: number }): Promise<void> {
   // Outside the lock transaction, like saveStagedLines: it must survive a later step's failure.
@@ -338,14 +428,17 @@ export async function pushStagedLines(args: {
     const live = livePushLines(before);
     const catalog = await readCatalog(client, currency, staged.filter((l) => !l.hubspotId).map((l) => l.productId));
     const book = await loadPriceBookContext(orgId, staged.filter((l) => !l.hubspotId).map((l) => l.productId), [], { deal: before.deal, company: before.company });
-    const plan = planLinePush(staged, live, catalog, currency, book);
+    // Each live line's list price (the last written run's baseline, else its price): split years start from it.
+    const written = await lastWrittenBaseline(orgId, dealId);
+    const listPriceById = new Map(live.map((l) => [l.id, written.get(`${l.id}@${l.price}`) ?? l.price]));
+    const plan = planLinePush(staged, live, catalog, currency, book, listPriceById);
     if (plan.conflicts.length > 0) return { status: "conflict" as const, conflicts: plan.conflicts };
     if (plan.problems.length > 0) return { status: "invalid" as const, problems: plan.problems };
 
     const completed = { created: 0, createTotal: plan.creates.length, updated: false, archived: false, repriced: false };
-    let working = staged.map((l) => ({ ...l }));
+    let working = plan.lines.map((l) => ({ ...l }));
     const priceBefore = new Map(live.map((l) => [l.id, l.price]));
-    const expected = new Map<string, { quantity: number; startDate: string | null }>(plan.expected);
+    const expected = new Map<string, { quantity: number; startDate: string | null; billingPeriod?: string | null }>(plan.expected);
     let reprice: RepriceSummary | null = null;
     try {
       for (const create of plan.creates) {
@@ -357,7 +450,7 @@ export async function pushStagedLines(args: {
         );
         await saveStagedLines(orgId, quote.id, working);
         priceBefore.set(id, create.listPrice);
-        expected.set(id, { quantity: create.quantity, startDate: create.startDate });
+        expected.set(id, { quantity: create.quantity, startDate: create.startDate, ...(create.properties.hs_recurring_billing_period ? { billingPeriod: create.properties.hs_recurring_billing_period } : {}) });
         completed.created++;
         // The staged line drops its uplift once it is live, so the year and uplift are kept here, before
         // any reprice can price the line without them. A failed write stops the push.
@@ -387,7 +480,7 @@ export async function pushStagedLines(args: {
       if ((await getQuotingCapabilities(orgId)).pricingEnabled) reprice = await repriceDeal(orgId, client, dealId, "push");
       completed.repriced = true;
 
-      const after = await fetchLiveDealContext(client, dealId, READ_BACK_LINE_PROPERTIES);
+      const after = await fetchLiveDealContext(client, dealId, READ_BACK_LINE_PROPERTIES, READ_BACK_DEAL);
       const prices = expectedPrices(priceBefore, reprice);
       const mismatches = verifyPush({
         after: livePushLines(after),
@@ -397,6 +490,9 @@ export async function pushStagedLines(args: {
       await writeThrough(orgId, dealId, after, archivedIds);
       const lines = mismatches.length === 0 ? stagedFromLive(after) : working.filter((l) => !(l.removed && archivedIds.includes(l.hubspotId ?? "")));
       await saveStagedLines(orgId, quote.id, lines);
+      // Compare HubSpot's own TCV / ACV with the quote's. Recorded and surfaced, never blocking.
+      const termCheck = mismatches.length === 0 ? reconcileTermFigures(after) : null;
+      if (termCheck) await saveTermCheck(orgId, quote.id, termCheck);
       return {
         status: mismatches.length === 0 ? ("pushed" as const) : ("verify_failed" as const),
         dealId,
@@ -407,6 +503,8 @@ export async function pushStagedLines(args: {
         repriceStatus: reprice ? reprice.status : ("SKIPPED" as const),
         mismatches,
         lines,
+        shapeChanges: plan.shapeChanges,
+        termCheck,
       };
     } catch (err) {
       throw new LinePushFailedError(completed, err);
